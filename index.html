@@ -41,9 +41,16 @@
       <p id="push-feedback" class="muted" role="status" hidden></p>
     </section>
     <button id="stats" class="panel full-button" type="button">Статистика світла</button>
-    <aside id="install" class="panel install">
-      <button id="install-button" type="button">Додати на екран «Додому»</button>
-      <p id="install-note" hidden></p>
+    <aside id="install" class="panel install" hidden>
+      <button id="install-button" type="button" aria-controls="install-note" aria-expanded="false">Додати на екран «Додому»</button>
+      <div id="install-note" hidden>
+        <ol id="install-ios" hidden>
+          <li>Відкрийте сайт у браузері Safari.</li>
+          <li>Натисніть кнопку меню сторінки (•••) та виберіть «Поширити» (іконка квадрата зі стрілкою вгору).</li>
+          <li>Прокрутіть список дій униз, торкніться «Додати до Початкового екрана» (або «На Початковий екран») та натисніть «Додати».</li>
+        </ol>
+        <p id="install-generic" hidden>У меню браузера виберіть «Встановити застосунок» або «Додати на головний екран».</p>
+      </div>
     </aside>
     <footer class="footer muted">
       <p>Неофіційний інформаційний сервіс • Дані графіків отримано з відкритих публічних джерел</p>

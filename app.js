@@ -542,6 +542,7 @@ window.addEventListener("beforeinstallprompt", event => {
 });
 window.addEventListener("appinstalled", () => { $("install").hidden = true; installPrompt = undefined; });
 $("install-button").onclick = async () => {
+  if (installed()) return;
   if (!onIOS && installPrompt) {
     const prompt = installPrompt;
     installPrompt = undefined;
@@ -549,9 +550,8 @@ $("install-button").onclick = async () => {
     return;
   }
   $("install-note").hidden = false;
-  $("install-note").textContent = onIOS
-    ? "У Safari натисніть «Поділитися» → «На екран Додому», а потім відкрийте «Світло» з іконки."
-    : "У меню браузера виберіть «Встановити застосунок» або «Додати на головний екран».";
+  $(onIOS ? "install-ios" : "install-generic").hidden = false;
+  $("install-button").setAttribute("aria-expanded", "true");
 };
 setupAddress(group => { form.elements.group.value = group; });
 applyTheme();

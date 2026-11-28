@@ -112,9 +112,14 @@ h4 { font-size: .94rem; }
 .empty-plus { display: grid; place-items: center; width: 92px; height: 92px; border-radius: 50%; background: var(--solid); font-size: 3rem; }
 .location-region { margin: 10px 0 0; }
 .location-statistics { width: 100%; margin-top: 12px; min-height: 48px; border-radius: 18px; }
-.empty p, .install p { margin-top: 4px; }
+.empty p { margin-top: 4px; }
 .install { margin-top: 12px; }
-.install p { color: var(--muted); }
+.install p, .install ol { margin: 12px 0 0; color: var(--muted); }
+.install ol { padding-inline-start: 1.5em; }
+.install li + li { margin-top: 6px; }
+@media (display-mode: standalone) {
+  .install { display: none; }
+}
 .footer { margin-top: 20px; text-align: center; font-size: .78rem; }
 .identity { min-width: 0; }
 .location-title, .card-actions { display: flex; align-items: center; gap: 6px; }
