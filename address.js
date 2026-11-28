@@ -1,17 +1,52 @@
 const $ = id => document.getElementById(id);
 const collator = new Intl.Collator("uk", { numeric: true, sensitivity: "base" });
 const normalize = value => value.toLocaleLowerCase("uk").replace(/[’ʼ']/g, "").trim();
+const indexShards = new Map();
+const liveAddressOrigin = "https://svitlo-lviv.pages.dev";
 const lookup = async path => {
-  const response = await fetch(path);
-  if (!response.ok) throw new Error("Адреси недоступні");
-  return response.json();
+  try {
+    const response = await fetch(path);
+    if (!response.ok) throw new Error();
+    return await response.json();
+  } catch {
+    throw new Error("Адресний довідник тимчасово недоступний.");
+  }
 };
+
+async function cityAddresses(id) {
+  const shard = id % 32;
+  if (!indexShards.has(shard)) {
+    indexShards.set(shard, lookup(`./data/addresses/${shard}.json`).catch(error => {
+      indexShards.delete(shard);
+      throw error;
+    }));
+  }
+  const data = await indexShards.get(shard);
+  return data[id] ?? [[], {}];
+}
+
+async function liveHouses(city, street) {
+  const url = new URL("/api/addresses", liveAddressOrigin);
+  url.search = new URLSearchParams({ city, street });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error();
+    return await response.json();
+  } catch {
+    throw new Error("Для цієї вулиці немає збережених будинків, а живий пошук недоступний.");
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function setupAddress(onSelect) {
   let cities = [];
   let streets = [];
   let houses = [];
   const cityNames = new Map();
+  let buildings = {};
   let selectedCity;
   let revision = 0;
   const cityInput = $("city-query");
@@ -43,20 +78,20 @@ export function setupAddress(onSelect) {
     $(id).replaceChildren(...visible);
   }
 
-  async function load(path, onData) {
+  async function load(getRows, onData) {
     const request = ++revision;
     status.textContent = "Завантажуємо адреси…";
     retry.hidden = true;
     try {
-      const rows = await lookup(path);
+      const rows = await getRows();
       if (request !== revision) return;
       status.textContent = rows.length ? "" : "Для цього вибору адреси ще недоступні.";
       onData(rows);
-    } catch {
+    } catch (error) {
       if (request !== revision) return;
-      status.textContent = "Адреси тимчасово недоступні.";
+      status.textContent = error.message || "Адреси тимчасово недоступні.";
       retry.hidden = false;
-      retry.onclick = () => load(path, onData);
+      retry.onclick = () => load(getRows, onData);
     }
   }
 
@@ -77,7 +112,8 @@ export function setupAddress(onSelect) {
       houseInput.value = "";
       houseInput.disabled = true;
       $("houses").replaceChildren();
-      load(`/api/addresses?city=${selectedCity}&street=${id}`, rows => {
+      const city = selectedCity;
+      load(() => Object.hasOwn(buildings, id) ? buildings[id] : liveHouses(city, id), rows => {
         houses = rows.sort((a, b) => collator.compare(a[0], b[0]));
         houseInput.disabled = !houses.length;
         renderHouses();
@@ -92,7 +128,12 @@ export function setupAddress(onSelect) {
       cityInput.value = name;
       $("cities").replaceChildren();
       selectedCity = id;
-      load(`/api/addresses?city=${id}`, rows => {
+      load(async () => {
+        const [rows, housesByStreet] = await cityAddresses(id);
+        return rows.map(row => [...row, housesByStreet[row[0]]]);
+      }, rows => {
+        buildings = Object.fromEntries(rows.filter(row => row[2] !== undefined)
+          .map(([street, , houses]) => [street, houses]));
         streets = rows.sort((a, b) => collator.compare(a[1], b[1]));
         streetInput.disabled = !streets.length;
         renderStreets();
@@ -114,6 +155,7 @@ export function setupAddress(onSelect) {
     streetInput.value = "";
     streetInput.disabled = true;
     streets = [];
+    buildings = {};
     $("streets").replaceChildren();
   }
   cityInput.oninput = () => { resetStreet(); renderCities(); };
@@ -125,7 +167,7 @@ export function setupAddress(onSelect) {
     resetStreet();
     dialog.showModal();
     if (cities.length) renderCities();
-    else load("./data/cities.json", rows => {
+    else load(() => lookup("./data/cities.json"), rows => {
       cities = rows.sort((a, b) => collator.compare(a[1], b[1]));
       for (const [, name] of cities) cityNames.set(name, (cityNames.get(name) ?? 0) + 1);
       renderCities();

@@ -1,4 +1,4 @@
-const CACHE = "svitlo-pwa-static-v6";
+const CACHE = "svitlo-pwa-static-v7";
 const DATA_CACHE = "svitlo-pwa-data-v2";
 const FILES = [
   "./index.html", "./styles.css", "./app.js", "./schedule.js", "./address.js", "./web-push.js",
@@ -30,7 +30,9 @@ self.addEventListener("fetch", event => {
       const cache = await caches.open(DATA_CACHE);
       const cached = await cache.match(request);
       const stamp = cached?.headers.get("X-Svitlo-Cached-At");
-      if (cached && (url.pathname !== "/api/addresses" || Date.now() - Number(stamp) < 86400000)) return cached;
+      const addressData = url.pathname === "/api/addresses" ||
+        url.pathname.startsWith(new URL("./data/addresses/", self.registration.scope).pathname);
+      if (cached && (!addressData || Date.now() - Number(stamp) < 86400000)) return cached;
       try {
         const response = await fetch(request);
         if (!response.ok) return cached ?? response;

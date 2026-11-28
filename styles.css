@@ -223,6 +223,7 @@ select {
 .address-list:empty { display: none; }
 .icon-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
 .icon-choice { display: grid; align-content: start; justify-items: center; padding: 5px 2px; overflow-wrap: anywhere; font-size: .74rem; }
+.icon-choice > * { pointer-events: none; }
 .icon-choice[aria-pressed="true"] { border-color: var(--accent); background: var(--soft-amber); }
 .stat-card { margin: 10px 0; padding: 12px; }
 .stat-card p { margin-top: 5px; }
