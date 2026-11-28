@@ -1,4 +1,4 @@
-import { workerApi } from "./api-config.js";
+import { apiUrls } from "./api-config.js";
 const ownerKey = "svitlo.push-owner";
 const endpointKey = "svitlo.push-endpoint";
 const syncedKey = "svitlo.push-synced";
@@ -15,19 +15,19 @@ async function request(path, data) {
   const options = data ? {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
   } : { cache: "no-store" };
-  let response;
-  try {
-    response = await fetch(workerApi("/api/webpush/" + path), options);
-  } catch {
-    throw new Error("Не вдалося з’єднатися з сервісом сповіщень. Перевірте підключення й повторіть спробу.");
+  let status;
+  for (const url of apiUrls("/api/webpush/" + path)) {
+    try {
+      const response = await fetch(url, { ...options, signal: AbortSignal.timeout(5000) });
+      if (response.ok) return data ? undefined : await response.json();
+      status = response.status;
+      if (status < 500 && status !== 404 && status !== 429) break;
+    } catch { /* Try the direct Worker if the proxy is unavailable. */ }
   }
-  if (!response.ok) {
-    if (response.status === 503) throw new Error("Сервіс сповіщень ще не налаштовано.");
-    throw new Error(response.status >= 500
-      ? "Сервіс сповіщень тимчасово недоступний. Спробуйте ще раз пізніше."
-      : "Не вдалося оновити підписку.");
+  if (!status || status === 404 || status === 429 || status >= 500) {
+    throw new Error("Сервіс сповіщень тимчасово недоступний. Спробуйте ще раз пізніше.");
   }
-  return data ? undefined : response.json();
+  throw new Error("Не вдалося оновити підписку.");
 }
 
 let pending = Promise.resolve();

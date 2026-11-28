@@ -1,4 +1,4 @@
-const CACHE = "svitlo-pwa-static-v10";
+const CACHE = "svitlo-pwa-static-v11";
 const DATA_CACHE = "svitlo-pwa-data-v2";
 const FILES = [
   "./index.html", "./styles.css", "./app.js", "./schedule.js", "./address.js", "./web-push.js",
@@ -10,7 +10,7 @@ const DATA_PREFIXES = ["./data/", "./assets/icons/"].map(path => new URL(path, s
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache =>
-    cache.addAll(FILES.map(url => new Request(url, { cache: "reload" })))));
+    cache.addAll(FILES.map(url => new Request(url, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", event => {
@@ -19,6 +19,19 @@ self.addEventListener("activate", event => {
       (key.startsWith("svitlo-pwa-data-") && key !== DATA_CACHE))
     .map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
+
+async function networkFirst(request, key) {
+  const cache = await caches.open(CACHE);
+  let response;
+  try {
+    response = await fetch(request, { cache: "no-cache" });
+    if (response.ok) {
+      try { await cache.put(key, response.clone()); } catch { /* Storage can be full. */ }
+      return response;
+    }
+  } catch { /* Offline, fall back to the last successful response. */ }
+  return (await cache.match(key)) || response || Response.error();
+}
 
 self.addEventListener("fetch", event => {
   const { request } = event;
@@ -49,9 +62,9 @@ self.addEventListener("fetch", event => {
   } else if (request.mode === "navigate" &&
       url.origin === self.location.origin &&
       (url.pathname === new URL(self.registration.scope).pathname || url.pathname === new URL(SHELL).pathname)) {
-    event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(SHELL)) || fetch(request)));
+    event.respondWith(networkFirst(request, SHELL));
   } else if (FILES.includes(request.url)) {
-    event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(request)) || fetch(request)));
+    event.respondWith(networkFirst(request, request));
   }
 });
 

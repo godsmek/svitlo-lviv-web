@@ -1,15 +1,12 @@
 import { dayKey, nextDay, parseDay } from "./schedule.js";
 
 export const API_BASE_URL = "https://api.svitlo-lviv.pp.ua";
-export const ADDRESS_PROXY_URL = "https://svitlo-lviv-web.vercel.app";
+const VERCEL_URL = "https://svitlo-lviv-web.vercel.app";
+export const ADDRESS_PROXY_URL = VERCEL_URL;
 export const SCHEDULE_MIRROR_URL = "https://raw.githubusercontent.com/godsmek/svitlo-lviv-releases/main/schedule.json";
-const PAGES_HOST = "svitlo-lviv.pages.dev";
-
-export function workerApi(path) {
-  const hostname = globalThis.location?.hostname;
-  const pagesProxy = hostname === PAGES_HOST || hostname?.endsWith("." + PAGES_HOST);
-  const localPreview = globalThis.location?.protocol === "http:";
-  return pagesProxy || localPreview ? path : new URL(path, API_BASE_URL).href;
+export function apiUrls(path) {
+  if (globalThis.location?.protocol === "http:") return [path];
+  return [new URL(path, VERCEL_URL).href, new URL(path, API_BASE_URL).href];
 }
 
 async function fetchSchedule(url, timeoutMs, mirror = false) {
@@ -35,9 +32,9 @@ async function fetchSchedule(url, timeoutMs, mirror = false) {
 }
 
 export async function loadSchedule() {
-  try {
-    return await fetchSchedule(workerApi("/api/schedule"), 4000);
-  } catch {
-    return fetchSchedule(SCHEDULE_MIRROR_URL, 6000, true);
+  for (const url of apiUrls("/api/schedule")) {
+    try { return await fetchSchedule(url, 4000); }
+    catch { /* Try the next source. */ }
   }
+  return fetchSchedule(SCHEDULE_MIRROR_URL, 6000, true);
 }

@@ -40,6 +40,7 @@ let onlySaved = false;
 let selectedIcon = DEFAULT_ICON;
 let statsLocation;
 let pushLocation;
+let pushSave = 0;
 let lastRequest = 0;
 let refreshing = false;
 const timers = [];
@@ -256,10 +257,21 @@ function commitLocations() {
 }
 
 function reconcilePush() {
-  if (!navigator.onLine) return;
-  syncPush(locations).catch(error => {
-    if ($("notifications").open) $("push-status").textContent = error.message;
-  });
+  if (navigator.onLine && !pushUnavailable()) syncPush(locations).catch(() => {});
+}
+
+function pushUnavailable() {
+  if (onIOS && !installed()) return "Для доставки сповіщень додайте «Світло» на екран «Додому» та відкрийте його з іконки.";
+  if (!("PushManager" in window) || !("Notification" in window) || !("serviceWorker" in navigator)) {
+    return "Цей браузер або режим не підтримує доставку сповіщень. Вибір можна зберегти на пристрої.";
+  }
+  return "";
+}
+
+function showPushFeedback(message) {
+  const feedback = $("push-feedback");
+  feedback.textContent = message;
+  feedback.hidden = !message;
 }
 
 const pushForm = $("push-form");
@@ -271,12 +283,7 @@ function openPush(id) {
   pushForm.elements.change.checked = events.includes("change");
   pushForm.elements.off.value = events.find(event => event.startsWith("off")) ?? "";
   pushForm.elements.on10.checked = events.includes("on10");
-  const needsInstall = onIOS && !installed();
-  const supported = "PushManager" in window && "Notification" in window;
-  pushForm.hidden = needsInstall || !supported;
-  $("push-status").textContent = needsInstall
-    ? "У Safari додайте «Світло» на екран «Додому», відкрийте його з іконки й увімкніть сповіщення."
-    : supported ? "" : "Цей браузер не підтримує Web Push.";
+  $("push-status").textContent = pushUnavailable();
   $("notifications").showModal();
 }
 
@@ -286,30 +293,34 @@ pushForm.onsubmit = async event => {
   const location = pushLocation;
   const values = pushForm.elements;
   const events = [values.change.checked && "change", values.off.value, values.on10.checked && "on10"].filter(Boolean);
-  const updated = locations.map(item => item.id === location.id ? { ...item, push: events } : item);
-  const button = pushForm.querySelector("button");
-  button.disabled = true;
-  $("push-status").textContent = "Оновлюємо підписку…";
+  locations = locations.map(item => item.id === location.id ? { ...item, push: events } : item);
+  const save = ++pushSave;
+  dialog.close();
+  showPushFeedback("");
+  try {
+    localStorage.setItem("svitlo.locations", JSON.stringify(locations));
+  } catch {
+    showPushFeedback("Сховище браузера недоступне. Вибір збережено до закриття вкладки.");
+    return;
+  }
+  const unavailable = pushUnavailable();
+  if (unavailable) {
+    if (events.length) showPushFeedback(unavailable);
+    return;
+  }
   try {
     if (events.length && Notification.permission !== "granted"
         && await Notification.requestPermission() !== "granted") {
-      throw new Error("Дозвольте сповіщення для «Світло» в налаштуваннях пристрою.");
+      if (save === pushSave) showPushFeedback("Вибір збережено. Щоб отримувати сповіщення, дозвольте їх у налаштуваннях браузера.");
+      return;
     }
-    await syncPush(updated, true);
-    localStorage.setItem("svitlo.locations", JSON.stringify(updated));
-    locations = updated;
-    if (pushLocation === location) dialog.close();
+    await syncPush(locations, true);
   } catch (error) {
-    if (pushLocation !== location) return;
-    const messages = {
-      NotAllowedError: "Браузер заблокував сповіщення. Дозвольте їх для «Світло» в налаштуваннях.",
-      AbortError: "Браузер не зміг створити підписку. Спробуйте ще раз.",
-      QuotaExceededError: "Не вдалося зберегти налаштування на пристрої. Сховище браузера заповнене.",
-      SecurityError: "Браузер заблокував доступ до сховища або сповіщень для «Світло».",
-    };
-    $("push-status").textContent = messages[error.name] || error.message || "Не вдалося зберегти сповіщення.";
-  } finally {
-    button.disabled = false;
+    if (save !== pushSave) return;
+    const blocked = ["NotAllowedError", "NotSupportedError", "SecurityError"].includes(error.name);
+    showPushFeedback(blocked
+      ? "Вибір збережено. Доставка сповіщень недоступна в цьому режимі браузера."
+      : "Вибір збережено. Щоб повторити синхронізацію, відкрийте сповіщення й натисніть «Зберегти сповіщення».");
   }
 };
 
