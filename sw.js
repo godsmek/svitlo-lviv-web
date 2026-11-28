@@ -1,0 +1,74 @@
+const CACHE = "svitlo-pwa-static-v6";
+const DATA_CACHE = "svitlo-pwa-data-v2";
+const FILES = [
+  "./index.html", "./styles.css", "./app.js", "./schedule.js", "./address.js", "./web-push.js",
+  "./api-config.js", "./location-icons.js",
+  "./manifest.webmanifest", "./icons/icon-180.png", "./icons/icon-192.png", "./icons/icon-512.png",
+].map(path => new URL(path, self.registration.scope).href);
+const SHELL = FILES[0];
+const DATA_PREFIXES = ["./data/", "./assets/icons/"].map(path => new URL(path, self.registration.scope).pathname);
+
+self.addEventListener("install", event => {
+  event.waitUntil(caches.open(CACHE).then(cache =>
+    cache.addAll(FILES.map(url => new Request(url, { cache: "reload" })))));
+});
+
+self.addEventListener("activate", event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys
+    .filter(key => (key.startsWith("svitlo-pwa-static-") && key !== CACHE) ||
+      (key.startsWith("svitlo-pwa-data-") && key !== DATA_CACHE))
+    .map(key => caches.delete(key)))).then(() => self.clients.claim()));
+});
+
+self.addEventListener("fetch", event => {
+  const { request } = event;
+  if (request.method !== "GET") return;
+  const url = new URL(request.url);
+  if (url.origin === self.location.origin &&
+      (url.pathname === "/api/addresses" || DATA_PREFIXES.some(path => url.pathname.startsWith(path)))) {
+    event.respondWith((async () => {
+      const cache = await caches.open(DATA_CACHE);
+      const cached = await cache.match(request);
+      const stamp = cached?.headers.get("X-Svitlo-Cached-At");
+      if (cached && (url.pathname !== "/api/addresses" || Date.now() - Number(stamp) < 86400000)) return cached;
+      try {
+        const response = await fetch(request);
+        if (!response.ok) return cached ?? response;
+        const copy = response.clone();
+        const headers = new Headers(copy.headers);
+        headers.set("X-Svitlo-Cached-At", String(Date.now()));
+        try { await cache.put(request, new Response(copy.body, { headers })); } catch { /* storage can be full */ }
+        return response;
+      } catch (error) {
+        if (cached) return cached;
+        throw error;
+      }
+    })());
+  } else if (request.mode === "navigate" &&
+      url.origin === self.location.origin &&
+      (url.pathname === new URL(self.registration.scope).pathname || url.pathname === new URL(SHELL).pathname)) {
+    event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(SHELL)) || fetch(request)));
+  } else if (FILES.includes(request.url)) {
+    event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(request)) || fetch(request)));
+  }
+});
+
+self.addEventListener("push", event => {
+  let data;
+  try { data = event.data?.json(); } catch { data = null; }
+  event.waitUntil(self.registration.showNotification(data?.title || "Світло Львів", {
+    body: data?.body || "Відкрийте «Світло», щоб переглянути графік.",
+    icon: "./icons/icon-192.png", tag: data?.tag,
+  }));
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const scope = self.registration.scope;
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const existing = windows.find(client => client.url.startsWith(scope));
+    if (existing) await existing.focus();
+    else await self.clients.openWindow(scope);
+  })());
+});

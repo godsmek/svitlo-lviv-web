@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#e8eff7">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Світло Львів">
+  <meta name="description" content="Графіки відключень світла для Львівської області">
+  <title>Світло Львів</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <div class="brand">
+        <img src="./icons/icon-192.png" width="46" height="46" alt="">
+        <div><h1>Світло Львів</h1><p class="muted">Львівська область</p></div>
+      </div>
+      <button id="theme" class="square" type="button" aria-label="Перемкнути тему"></button>
+    </header>
+    <div class="toolbar">
+      <p id="status" class="muted" role="status">Завантажуємо графік…</p>
+      <button id="refresh" class="square" type="button" aria-label="Оновити графік">↻</button>
+    </div>
+    <section aria-labelledby="locations-title">
+      <div class="section-head">
+        <h2 id="locations-title">Мої локації</h2>
+        <button class="primary" id="add" type="button">＋ Додати</button>
+      </div>
+      <div id="locations" class="locations"></div>
+    </section>
+    <button id="all-groups" class="panel full-button" type="button">Графік усіх груп</button>
+    <button id="stats" class="panel full-button" type="button">Статистика світла</button>
+    <aside id="install" class="panel install">
+      <button id="install-button" type="button">Додати на екран «Додому»</button>
+      <p id="install-note" hidden></p>
+    </aside>
+    <footer class="footer muted">Неофіційний інформаційний сервіс • Дані графіків отримано з відкритих публічних джерел • Розробник <span lang="en">Volodymyr Beshley</span></footer>
+  </main>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="location-form">
+      <div class="section-head">
+        <h2 id="editor-title"></h2>
+        <button type="button" class="square close" aria-label="Закрити">×</button>
+      </div>
+      <label>Назва <input name="label" maxlength="48" placeholder="Мій дім" autofocus></label>
+      <label>Область <select name="region"></select></label>
+      <label>Черга <select name="group"></select></label>
+      <div class="order">
+        <button type="button" id="address-open">Пошук за адресою</button>
+        <button type="button" id="icons-open">Іконка локації</button>
+      </div>
+      <div id="order" class="order">
+        <button type="button" id="move-up">Вище у списку</button>
+        <button type="button" id="move-down">Нижче у списку</button>
+      </div>
+      <div class="section-head">
+        <button type="button" id="delete" class="danger">Видалити</button>
+        <button class="primary save" type="submit">Зберегти</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="overview" aria-labelledby="overview-title">
+    <div class="section-head">
+      <h2 id="overview-title">Графік усіх груп</h2>
+      <button type="button" class="square close" aria-label="Закрити">×</button>
+    </div>
+    <label>Область <select id="overview-region"></select></label>
+    <div class="tabs" aria-label="Групи">
+      <button id="groups-all" type="button" aria-pressed="true">Усі групи</button>
+      <button id="groups-saved" type="button" aria-pressed="false">Тільки мої групи</button>
+    </div>
+    <div class="tabs" aria-label="День графіка">
+      <button id="overview-today" type="button">Сьогодні</button>
+      <button id="overview-tomorrow" type="button">Завтра</button>
+    </div>
+    <div id="overview-list"></div>
+  </dialog>
+  <dialog id="address" aria-labelledby="address-title">
+    <div class="section-head"><h2 id="address-title">Пошук за адресою</h2><button type="button" class="square close" aria-label="Закрити">×</button></div>
+    <label>Населений пункт <input id="city-query" autocomplete="off" placeholder="Наприклад, Львів"></label>
+    <div id="cities" class="address-list"></div>
+    <label>Вулиця <input id="street-query" autocomplete="off" disabled></label>
+    <div id="streets" class="address-list"></div>
+    <label>Номер будинку <input id="house-query" autocomplete="off" disabled></label>
+    <div id="houses" class="address-list"></div>
+    <p id="address-status" class="muted" role="status"></p>
+    <button id="address-retry" type="button" hidden>Повторити</button>
+  </dialog>
+  <dialog id="icons-picker" aria-labelledby="icons-title">
+    <div class="section-head"><h2 id="icons-title">Іконка локації</h2><button type="button" class="square close" aria-label="Закрити">×</button></div>
+    <div id="icon-grid" class="icon-grid"></div>
+  </dialog>
+  <dialog id="appearance" aria-labelledby="appearance-title">
+    <div class="section-head"><h2 id="appearance-title">Оформлення</h2><button type="button" class="square close" aria-label="Закрити">×</button></div>
+    <label>Тема
+      <select id="theme-select">
+        <option value="dark">Темна</option><option value="dark-glass">Темне скло</option>
+        <option value="light">Світла</option><option value="liquid">Liquid Glass</option>
+        <option value="custom">Свій фон</option>
+      </select>
+    </label>
+    <label id="background-label" hidden>Зображення <input id="background-file" type="file" accept="image/*"></label>
+    <p id="appearance-status" class="muted" role="status"></p>
+  </dialog>
+  <dialog id="stats-dialog" aria-labelledby="stats-title">
+    <div class="section-head"><h2 id="stats-title">Статистика світла</h2><button type="button" class="square close" aria-label="Закрити">×</button></div>
+    <label>Період
+      <select id="stats-range"><option>5</option><option>7</option><option>14</option><option>30</option><option value="custom">Довільний період</option></select>
+    </label>
+    <label id="stats-custom-label" hidden>Кількість днів <input id="stats-custom" type="number" min="1" max="60" step="1" value="14"></label>
+    <div id="stats-results"></div>
+    <div class="order"><button id="stats-copy" type="button">Копіювати</button><button id="stats-share" type="button">Поширити</button></div>
+    <p id="stats-status" class="muted" role="status"></p>
+  </dialog>
+  <dialog id="notifications" aria-labelledby="push-title">
+    <div class="section-head"><h2 id="push-title">Сповіщення</h2><button type="button" class="square close" aria-label="Закрити">×</button></div>
+    <p id="push-status" class="muted" role="status"></p>
+    <form id="push-form">
+      <label class="check"><input type="checkbox" name="change"> Зміна графіка</label>
+      <label>До вимкнення <select name="off"><option value="">Вимкнено</option><option value="off15">За 15 хвилин</option><option value="off30">За 30 хвилин</option></select></label>
+      <label class="check"><input type="checkbox" name="on10"> За 10 хвилин до ввімкнення</label>
+      <button class="primary" type="submit">Зберегти сповіщення</button>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,539 @@
+import { GROUPS, dayKey, nextDay, powerPeriod, clock } from "./schedule.js";
+import { setupAddress } from "./address.js";
+import { installed, onIOS, syncPush } from "./web-push.js";
+import { loadSchedule } from "./api-config.js";
+import { DEFAULT_ICON, LOCATION_ICONS } from "./location-icons.js";
+
+const $ = id => document.getElementById(id);
+const region = { id: "lviv", name: "Львівська область" };
+const settings = matchMedia("(prefers-color-scheme: dark)");
+const dateFormat = new Intl.DateTimeFormat("uk-UA", { timeZone: "UTC", day: "numeric", month: "long" });
+const updateFormat = new Intl.DateTimeFormat("uk-UA", {
+  timeZone: "Europe/Kyiv", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit",
+});
+
+function read(key, fallback) {
+  try { return JSON.parse(localStorage.getItem("svitlo." + key)) ?? fallback; }
+  catch { return fallback; }
+}
+
+function write(key, value) {
+  try { localStorage.setItem("svitlo." + key, JSON.stringify(value)); }
+  catch { $("status").textContent = "Браузер не дозволив зберегти зміни"; }
+}
+
+function node(tag, className, text) {
+  const element = document.createElement(tag);
+  element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+let locations = read("locations", []);
+let theme = read("theme", null);
+let snapshot = read("schedule", { days: {}, fetchedAt: 0 });
+let currentDay = dayKey(Date.now());
+let editing = null;
+let draftOrder = [];
+let overviewTomorrow = false;
+let onlySaved = false;
+let selectedIcon = DEFAULT_ICON;
+let pushLocation;
+let lastRequest = 0;
+let refreshing = false;
+const timers = [];
+const form = $("location-form");
+
+function applyTheme() {
+  const mode = theme ?? (settings.matches ? "dark" : "light");
+  document.documentElement.dataset.theme = mode;
+  document.querySelector('meta[name="theme-color"]').content = mode === "light" ? "#e8eff7" : "#0b1019";
+  $("theme").textContent = "◐";
+  $("theme").setAttribute("aria-label", "Оформлення");
+  $("theme-select").value = mode;
+  $("background-label").hidden = mode !== "custom";
+  const photo = mode === "custom" && read("background", "");
+  document.documentElement.style.setProperty("--photo", photo ? `url("${photo}")` : "none");
+}
+
+function iconImage(name = DEFAULT_ICON, label = "") {
+  const image = node("img", "location-icon");
+  image.src = `./assets/icons/${LOCATION_ICONS.has(name) ? name : DEFAULT_ICON}.webp`;
+  image.alt = label;
+  image.width = image.height = 44;
+  return image;
+}
+
+function attachDrag(handle, card, id) {
+  let target;
+  let frame;
+  let point;
+  function updateTarget() {
+    target?.classList.remove("drop-target");
+    target = document.elementFromPoint(point.x, point.y)?.closest(".location");
+    if (target !== card) target?.classList.add("drop-target");
+  }
+  function scrollWhileDragging() {
+    const edge = 64;
+    const speed = point.y < edge ? -9 : point.y > innerHeight - edge ? 9 : 0;
+    if (!speed) { frame = undefined; return; }
+    window.scrollBy(0, speed);
+    updateTarget();
+    frame = requestAnimationFrame(scrollWhileDragging);
+  }
+  function clear(event) {
+    if (!card.classList.contains("dragging")) return;
+    cancelAnimationFrame(frame);
+    frame = undefined;
+    const targetId = target?.dataset.location;
+    card.classList.remove("dragging");
+    target?.classList.remove("drop-target");
+    target = undefined;
+    if (event.type !== "pointerup" || !targetId || targetId === id) return;
+    const from = locations.findIndex(item => item.id === id);
+    const to = locations.findIndex(item => item.id === targetId);
+    locations.splice(to, 0, ...locations.splice(from, 1));
+    write("locations", locations);
+    renderLocations();
+  }
+  handle.onpointerdown = event => {
+    if (event.button !== 0 || locations.length < 2) return;
+    handle.setPointerCapture(event.pointerId);
+    card.classList.add("dragging");
+  };
+  handle.onpointermove = event => {
+    if (!handle.hasPointerCapture(event.pointerId)) return;
+    point = { x: event.clientX, y: event.clientY };
+    updateTarget();
+    if (frame === undefined) frame = requestAnimationFrame(scrollWhileDragging);
+  };
+  handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = clear;
+}
+
+function makeTimeline(intervals) {
+  const bar = node("div", "timeline");
+  bar.setAttribute("aria-hidden", "true");
+  for (const [start, end] of intervals) {
+    const band = node("span", "outage-band");
+    band.style.left = `${start / 14.4}%`;
+    band.style.width = `${(end - start) / 14.4}%`;
+    bar.append(band);
+  }
+  return bar;
+}
+
+function scheduleLine(key, group, compact = false) {
+  const intervals = snapshot.days[key]?.[group];
+  const line = node("div", "schedule-line");
+  if (!intervals) {
+    line.append(node("p", "muted summary", "Графік ще недоступний"));
+    return line;
+  }
+  line.append(makeTimeline(intervals));
+  if (!compact) {
+    const scale = node("div", "scale muted");
+    for (const hour of ["00", "06", "12", "18", "24"]) scale.append(node("span", "", hour));
+    line.append(scale);
+  }
+  const text = intervals.map(([from, to]) => `${clock(from)}–${clock(to)}`).join(" · ");
+  line.append(node("p", "summary " + (text ? "off-text" : "on-text"), text ? "Без світла  " + text : "Відключень за графіком немає"));
+  return line;
+}
+
+function renderLocations() {
+  const list = $("locations");
+  list.replaceChildren();
+  timers.length = 0;
+  if (!locations.length) {
+    const empty = node("div", "panel empty");
+    empty.append(node("strong", "", "Збережіть свою чергу"),
+      node("p", "muted", "Додайте локацію, щоб бачити її графік і час до наступного перемикання."));
+    list.append(empty);
+  }
+  for (const location of locations) {
+    const card = node("article", "panel location");
+    card.dataset.location = location.id;
+    const header = node("div", "section-head");
+    const title = node("div", "location-title");
+    const identity = node("div", "identity");
+    identity.append(node("h3", "", location.label), node("p", "muted", `Черга ${location.group}`));
+    title.append(iconImage(location.icon), identity);
+    const actions = node("div", "card-actions");
+    const edit = node("button", "square", "⋯");
+    edit.type = "button";
+    edit.setAttribute("aria-label", `Редагувати локацію ${location.label}`);
+    edit.onclick = () => openEditor(location);
+    const notify = node("button", "square notify", "🔔");
+    notify.type = "button";
+    notify.setAttribute("aria-label", `Сповіщення для ${location.label}`);
+    notify.onclick = () => openPush(location);
+    const drag = node("button", "square drag", "⠿");
+    drag.type = "button";
+    drag.setAttribute("aria-label", `Змінити порядок локації ${location.label}`);
+    drag.onclick = () => openEditor(location);
+    attachDrag(drag, card, location.id);
+    actions.append(notify, edit, drag);
+    header.append(title, actions);
+    const timer = node("div", "timer");
+    const status = node("p", "power-state");
+    const label = node("p", "muted");
+    const time = node("p", "digits");
+    const progress = node("progress", "");
+    progress.max = 1;
+    progress.setAttribute("aria-label", "Прогрес поточного періоду");
+    timer.append(status, label, time, progress);
+    timers.push({ group: location.group, timer, status, label, time, progress });
+    card.append(header, timer);
+    for (const [label, key] of [["Сьогодні", currentDay], ["Завтра", nextDay(currentDay)]]) {
+      const section = node("section", "day");
+      section.append(node("h4", "", `${label} · ${dateFormat.format(new Date(key))}`), scheduleLine(key, location.group));
+      card.append(section);
+    }
+    list.append(card);
+  }
+  updateTimers(Date.now());
+}
+
+function updateTimers(now) {
+  const periods = new Map();
+  for (const { group, timer, status, label, time, progress } of timers) {
+    if (!periods.has(group)) periods.set(group, powerPeriod(snapshot.days, currentDay, group, now));
+    const period = periods.get(group);
+    timer.dataset.state = period ? (period.off ? "off" : "on") : "unknown";
+    status.textContent = period ? (period.off ? "Без світла за графіком" : "Світло є за графіком") : "Очікуємо графік";
+    const end = period?.end;
+    label.textContent = end ? (period.off ? "До ввімкнення" : "До вимкнення") :
+      (period && !period.off && !snapshot.days[nextDay(currentDay)]?.[group]
+        ? "До кінця доби без вимкнень (графік на завтра очікується)"
+        : period ? "Час наступного перемикання невідомий" : "");
+    time.hidden = progress.hidden = !end;
+    if (end) {
+      const seconds = Math.max(0, Math.ceil((end - now) / 1000));
+      time.textContent = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+        .map(value => String(value).padStart(2, "0")).join(":");
+      progress.value = Math.max(0, Math.min(1, (now - period.start) / (end - period.start)));
+    }
+  }
+}
+
+function updateOrderButtons() {
+  const index = draftOrder.indexOf(editing);
+  $("move-up").disabled = index <= 0;
+  $("move-down").disabled = index === -1 || index === draftOrder.length - 1;
+}
+
+function openEditor(location) {
+  editing = location?.id ?? null;
+  selectedIcon = LOCATION_ICONS.has(location?.icon) ? location.icon : DEFAULT_ICON;
+  $("icons-open").textContent = `Іконка · ${LOCATION_ICONS.get(selectedIcon)}`;
+  draftOrder = locations.map(item => item.id);
+  $("editor-title").textContent = location ? "Редагувати локацію" : "Нова локація";
+  form.elements.label.value = location?.label ?? "";
+  form.elements.label.setCustomValidity("");
+  form.elements.region.value = location?.region ?? region.id;
+  form.elements.group.value = location?.group ?? GROUPS[0];
+  $("delete").hidden = $("order").hidden = !location;
+  updateOrderButtons();
+  $("editor").showModal();
+}
+
+function commitLocations() {
+  write("locations", locations);
+  $("editor").close();
+  renderLocations();
+  reconcilePush();
+}
+
+function reconcilePush() {
+  if (!navigator.onLine) return;
+  syncPush(locations).catch(error => {
+    if ($("notifications").open) $("push-status").textContent = error.message;
+  });
+}
+
+const pushForm = $("push-form");
+function openPush(location) {
+  pushLocation = location;
+  $("push-title").textContent = `Сповіщення · ${location.label}`;
+  const events = location.push ?? [];
+  pushForm.elements.change.checked = events.includes("change");
+  pushForm.elements.off.value = events.find(event => event.startsWith("off")) ?? "";
+  pushForm.elements.on10.checked = events.includes("on10");
+  const needsInstall = onIOS && !installed();
+  const supported = "PushManager" in window && "Notification" in window;
+  pushForm.hidden = needsInstall || !supported;
+  $("push-status").textContent = needsInstall
+    ? "У Safari додайте «Світло» на екран «Додому», відкрийте його з іконки й увімкніть сповіщення."
+    : supported ? "" : "Цей браузер не підтримує Web Push.";
+  $("notifications").showModal();
+}
+
+pushForm.onsubmit = async event => {
+  event.preventDefault();
+  const location = pushLocation;
+  const values = pushForm.elements;
+  const events = [values.change.checked && "change", values.off.value, values.on10.checked && "on10"].filter(Boolean);
+  const updated = locations.map(item => item.id === location.id ? { ...item, push: events } : item);
+  const button = pushForm.querySelector("button");
+  button.disabled = true;
+  $("push-status").textContent = "Оновлюємо підписку…";
+  try {
+    if (events.length && Notification.permission !== "granted"
+        && await Notification.requestPermission() !== "granted") {
+      throw new Error("Дозвольте сповіщення для «Світло» в налаштуваннях пристрою.");
+    }
+    await syncPush(updated, true);
+    locations = updated;
+    write("locations", locations);
+    $("push-status").textContent = "Налаштування збережено.";
+  } catch (error) {
+    $("push-status").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+
+function dayRange() {
+  const custom = $("stats-range").value === "custom";
+  $("stats-custom-label").hidden = !custom;
+  const value = Number(custom ? $("stats-custom").value : $("stats-range").value);
+  return Number.isInteger(value) && value >= 1 && value <= 60 ? value : null;
+}
+
+const numberFormat = new Intl.NumberFormat("uk-UA", { maximumFractionDigits: 1 });
+function renderStats() {
+  const range = dayRange();
+  const list = $("stats-results");
+  list.replaceChildren();
+  if (!range) {
+    list.append(node("p", "muted", "Введіть ціле число від 1 до 60."));
+    return "";
+  }
+  const end = Date.parse(currentDay);
+  const keys = Array.from({ length: range }, (_, i) => new Date(end - i * 86400000).toISOString().slice(0, 10));
+  list.append(node("p", "muted", `${dateFormat.format(new Date(keys.at(-1)))} — ${dateFormat.format(new Date(keys[0]))} · Київ`));
+  const lines = [`Світло Львів · Статистика за ${range} дн. до ${currentDay}`];
+  if (!locations.length) list.append(node("p", "muted", "Додайте локацію для звіту."));
+  for (const { label, group } of locations) {
+    const known = keys.map(key => snapshot.days[key]?.[group]).filter(Array.isArray);
+    const off = known.flat().reduce((sum, [start, end]) => sum + end - start, 0);
+    const total = known.length * 1440;
+    const format = numberFormat.format;
+    const summary = total
+      ? `Зі світлом ${format((total - off) / 60)} год (${format(100 * (total - off) / total)}%) · Без світла ${format(off / 60)} год (${format(100 * off / total)}%) · Графік за ${known.length} з ${range} дн.`
+      : "За цей період немає збережених графіків.";
+    const card = node("section", "panel stat-card");
+    card.append(node("h3", "", `${label} · ${group}`), node("p", "", summary));
+    list.append(card);
+    lines.push(`${label} · ${group}: ${summary}`);
+  }
+  return locations.length ? lines.join("\n") : "";
+}
+
+$("stats").onclick = () => {
+  $("stats-status").textContent = "";
+  renderStats();
+  $("stats-dialog").showModal();
+};
+$("stats-range").onchange = $("stats-custom").oninput = renderStats;
+$("stats-share").hidden = !navigator.share;
+$("stats-copy").onclick = async () => {
+  const text = renderStats();
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    $("stats-status").textContent = "Звіт скопійовано.";
+  } catch {
+    $("stats-status").textContent = "Не вдалося скопіювати звіт.";
+  }
+};
+$("stats-share").onclick = async () => {
+  const text = renderStats();
+  if (!text) return;
+  try { await navigator.share({ title: "Статистика світла", text }); }
+  catch (error) {
+    if (error.name !== "AbortError") $("stats-status").textContent = "Не вдалося поширити звіт.";
+  }
+};
+
+function moveLocation(offset) {
+  const index = draftOrder.indexOf(editing);
+  const destination = index + offset;
+  if (index < 0 || destination < 0 || destination >= draftOrder.length) return;
+  [draftOrder[index], draftOrder[destination]] = [draftOrder[destination], draftOrder[index]];
+  updateOrderButtons();
+}
+
+function renderOverview() {
+  const key = overviewTomorrow ? nextDay(currentDay) : currentDay;
+  $("overview-today").setAttribute("aria-pressed", String(!overviewTomorrow));
+  $("overview-tomorrow").setAttribute("aria-pressed", String(overviewTomorrow));
+  const list = $("overview-list");
+  list.replaceChildren(node("p", "muted overview-date", dateFormat.format(new Date(key))));
+  const saved = new Set(locations.filter(item => item.region === $("overview-region").value).map(item => item.group));
+  $("groups-all").setAttribute("aria-pressed", String(!onlySaved));
+  $("groups-saved").setAttribute("aria-pressed", String(onlySaved));
+  if (onlySaved && !saved.size) list.append(node("p", "muted", "Збережених груп ще немає."));
+  for (const group of GROUPS.filter(group => !onlySaved || saved.has(group))) {
+    const row = node("div", saved.has(group) ? "group-row saved" : "group-row");
+    row.append(node("strong", "", group), scheduleLine(key, group, true));
+    list.append(row);
+  }
+}
+
+async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
+  lastRequest = Date.now();
+  $("refresh").disabled = true;
+  $("status").textContent = "Оновлюємо графік…";
+  try {
+    if (!navigator.onLine) throw new Error("Офлайн");
+    const { days: fresh, fetchedAt, mirror } = await loadSchedule();
+    currentDay = dayKey(Date.now());
+    const tomorrow = nextDay(currentDay);
+    const days = Object.fromEntries(Object.entries(snapshot.days).filter(([key]) =>
+      key >= new Date(Date.parse(currentDay) - 59 * 86400000).toISOString().slice(0, 10) && key <= tomorrow));
+    for (const { key, groups } of fresh) days[key] = groups;
+    snapshot = { days, fetchedAt };
+    $("status").textContent = (mirror ? "Резервний графік GitHub · " : "Перевірено ") + updateFormat.format(fetchedAt);
+    write("schedule", snapshot);
+  } catch {
+    $("status").textContent = snapshot.fetchedAt
+      ? "Збережений графік · " + updateFormat.format(snapshot.fetchedAt)
+      : "Графік тимчасово недоступний";
+  } finally {
+    refreshing = false;
+    $("refresh").disabled = false;
+    renderLocations();
+    if ($("overview").open) renderOverview();
+    if ($("stats-dialog").open) renderStats();
+  }
+}
+
+form.elements.region.add(new Option(region.name, region.id));
+$("overview-region").add(new Option(region.name, region.id));
+for (const group of GROUPS) form.elements.group.add(new Option(group, group));
+form.onsubmit = event => {
+  event.preventDefault();
+  const group = form.elements.group.value;
+  const label = form.elements.label.value.trim() || (locations.length && !editing ? `Група ${group}` : "Мій дім");
+  const entry = {
+    id: editing ?? crypto.randomUUID(), label, region: form.elements.region.value, group, icon: selectedIcon,
+    push: locations.find(item => item.id === editing)?.push,
+  };
+  const byId = new Map(locations.map(location => [location.id, location]));
+  byId.set(entry.id, entry);
+  locations = editing ? draftOrder.map(id => byId.get(id)) : [...locations, entry];
+  commitLocations();
+};
+$("move-up").onclick = () => moveLocation(-1);
+$("move-down").onclick = () => moveLocation(1);
+$("delete").onclick = () => {
+  locations = locations.filter(location => location.id !== editing);
+  commitLocations();
+};
+$("add").onclick = () => openEditor();
+document.querySelectorAll(".close").forEach(button => { button.onclick = () => button.closest("dialog").close(); });
+$("all-groups").onclick = () => { renderOverview(); $("overview").showModal(); };
+$("overview-region").onchange = renderOverview;
+$("overview-today").onclick = () => { overviewTomorrow = false; renderOverview(); };
+$("overview-tomorrow").onclick = () => { overviewTomorrow = true; renderOverview(); };
+for (const [id, value] of [["groups-all", false], ["groups-saved", true]]) {
+  $(id).onclick = () => { onlySaved = value; renderOverview(); };
+}
+$("theme").onclick = () => $("appearance").showModal();
+$("theme-select").onchange = event => {
+  theme = event.target.value;
+  write("theme", theme);
+  applyTheme();
+};
+$("background-file").onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const ratio = Math.min(1, 1440 / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.width * ratio));
+    canvas.height = Math.max(1, Math.round(image.height * ratio));
+    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+    localStorage.setItem("svitlo.background", JSON.stringify(canvas.toDataURL("image/jpeg", .82)));
+    applyTheme();
+    $("appearance-status").textContent = "Фон збережено на цьому пристрої.";
+  } catch {
+    $("appearance-status").textContent = "Не вдалося зберегти це зображення.";
+  } finally {
+    URL.revokeObjectURL(url);
+    event.target.value = "";
+  }
+};
+
+$("icons-open").onclick = () => {
+  const grid = $("icon-grid");
+  grid.replaceChildren(...Array.from(LOCATION_ICONS, ([id, label]) => {
+    const button = node("button", "icon-choice");
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(id === selectedIcon));
+    button.append(iconImage(id), node("span", "", label));
+    button.onclick = () => {
+      selectedIcon = id;
+      $("icons-open").textContent = `Іконка · ${label}`;
+      $("icons-picker").close();
+    };
+    return button;
+  }));
+  $("icons-picker").showModal();
+};
+settings.addEventListener("change", applyTheme);
+$("refresh").onclick = refresh;
+window.addEventListener("online", refresh);
+window.addEventListener("online", reconcilePush);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && Date.now() - lastRequest >= 60000) refresh();
+});
+
+$("install").hidden = installed();
+let installPrompt;
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  installPrompt = event;
+});
+window.addEventListener("appinstalled", () => { $("install").hidden = true; installPrompt = undefined; });
+$("install-button").onclick = async () => {
+  if (!onIOS && installPrompt) {
+    const prompt = installPrompt;
+    installPrompt = undefined;
+    await prompt.prompt();
+    return;
+  }
+  $("install-note").hidden = false;
+  $("install-note").textContent = onIOS
+    ? "У Safari натисніть «Поділитися» → «На екран Додому», а потім відкрийте «Світло» з іконки."
+    : "У меню браузера виберіть «Встановити застосунок» або «Додати на головний екран».";
+};
+setupAddress(group => { form.elements.group.value = group; });
+applyTheme();
+renderLocations();
+refresh();
+setInterval(() => {
+  if (document.hidden) return;
+  const now = Date.now();
+  const day = dayKey(now);
+  if (day !== currentDay) {
+    currentDay = day;
+    renderLocations();
+    if ($("overview").open) renderOverview();
+    refresh();
+  } else {
+    updateTimers(now);
+  }
+}, 1000);
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js")
+    .then(() => navigator.serviceWorker.ready).then(reconcilePush).catch(console.warn);
+}
