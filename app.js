@@ -170,7 +170,7 @@ function renderLocations() {
     const notify = node("button", "square notify", "🔔");
     notify.type = "button";
     notify.setAttribute("aria-label", `Сповіщення для ${location.label}`);
-    notify.onclick = () => openPush(location);
+    notify.onclick = () => openPush(location.id);
     const drag = node("button", "square drag", "⠿");
     drag.type = "button";
     drag.setAttribute("aria-label", `Змінити порядок локації ${location.label}`);
@@ -263,7 +263,8 @@ function reconcilePush() {
 }
 
 const pushForm = $("push-form");
-function openPush(location) {
+function openPush(id) {
+  const location = locations.find(item => item.id === id);
   pushLocation = location;
   $("push-title").textContent = `Сповіщення · ${location.label}`;
   const events = location.push ?? [];
@@ -281,6 +282,7 @@ function openPush(location) {
 
 pushForm.onsubmit = async event => {
   event.preventDefault();
+  const dialog = $("notifications");
   const location = pushLocation;
   const values = pushForm.elements;
   const events = [values.change.checked && "change", values.off.value, values.on10.checked && "on10"].filter(Boolean);
@@ -294,11 +296,18 @@ pushForm.onsubmit = async event => {
       throw new Error("Дозвольте сповіщення для «Світло» в налаштуваннях пристрою.");
     }
     await syncPush(updated, true);
+    localStorage.setItem("svitlo.locations", JSON.stringify(updated));
     locations = updated;
-    write("locations", locations);
-    $("push-status").textContent = "Налаштування збережено.";
+    if (pushLocation === location) dialog.close();
   } catch (error) {
-    $("push-status").textContent = error.message;
+    if (pushLocation !== location) return;
+    const messages = {
+      NotAllowedError: "Браузер заблокував сповіщення. Дозвольте їх для «Світло» в налаштуваннях.",
+      AbortError: "Браузер не зміг створити підписку. Спробуйте ще раз.",
+      QuotaExceededError: "Не вдалося зберегти налаштування на пристрої. Сховище браузера заповнене.",
+      SecurityError: "Браузер заблокував доступ до сховища або сповіщень для «Світло».",
+    };
+    $("push-status").textContent = messages[error.name] || error.message || "Не вдалося зберегти сповіщення.";
   } finally {
     button.disabled = false;
   }

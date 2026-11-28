@@ -12,11 +12,20 @@ function decodeKey(key) {
 }
 
 async function request(path, data) {
-  const response = await fetch(workerApi("/api/webpush/" + path), data ? {
+  const options = data ? {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
-  } : { cache: "no-store" });
+  } : { cache: "no-store" };
+  let response;
+  try {
+    response = await fetch(workerApi("/api/webpush/" + path), options);
+  } catch {
+    throw new Error("Не вдалося з’єднатися з сервісом сповіщень. Перевірте підключення й повторіть спробу.");
+  }
   if (!response.ok) {
-    throw new Error(response.status === 503 ? "Сервіс сповіщень ще не налаштовано." : "Не вдалося оновити підписку.");
+    if (response.status === 503) throw new Error("Сервіс сповіщень ще не налаштовано.");
+    throw new Error(response.status >= 500
+      ? "Сервіс сповіщень тимчасово недоступний. Спробуйте ще раз пізніше."
+      : "Не вдалося оновити підписку.");
   }
   return data ? undefined : response.json();
 }
