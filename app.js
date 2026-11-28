@@ -1,4 +1,4 @@
-import { GROUPS, dayKey, nextDay, powerPeriod, clock } from "./schedule.js";
+import { GROUPS, dayKey, nextDay, minuteOfDay, powerPeriod, clock } from "./schedule.js";
 import { setupAddress } from "./address.js";
 import { installed, onIOS, syncPush } from "./web-push.js";
 import { loadSchedule } from "./api-config.js";
@@ -38,6 +38,7 @@ let draftOrder = [];
 let overviewTomorrow = false;
 let onlySaved = false;
 let selectedIcon = DEFAULT_ICON;
+let statsLocation;
 let pushLocation;
 let lastRequest = 0;
 let refreshing = false;
@@ -45,12 +46,13 @@ const timers = [];
 const form = $("location-form");
 
 function applyTheme() {
-  const mode = theme ?? (settings.matches ? "dark" : "light");
+  const choices = [...$("theme-select").querySelectorAll("input")];
+  const mode = choices.some(input => input.value === theme) ? theme : settings.matches ? "dark" : "light";
   document.documentElement.dataset.theme = mode;
   document.querySelector('meta[name="theme-color"]').content = mode === "light" ? "#e8eff7" : "#0b1019";
-  $("theme").textContent = "◐";
+  $("theme").textContent = "☰";
   $("theme").setAttribute("aria-label", "Оформлення");
-  $("theme-select").value = mode;
+  choices.find(input => input.value === mode).checked = true;
   $("background-label").hidden = mode !== "custom";
   const photo = mode === "custom" && read("background", "");
   document.documentElement.style.setProperty("--photo", photo ? `url("${photo}")` : "none");
@@ -110,7 +112,7 @@ function attachDrag(handle, card, id) {
   handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = clear;
 }
 
-function makeTimeline(intervals) {
+function makeTimeline(intervals, isToday) {
   const bar = node("div", "timeline");
   bar.setAttribute("aria-hidden", "true");
   for (const [start, end] of intervals) {
@@ -119,6 +121,7 @@ function makeTimeline(intervals) {
     band.style.width = `${(end - start) / 14.4}%`;
     bar.append(band);
   }
+  if (isToday) bar.append(node("span", "timeline-now"));
   return bar;
 }
 
@@ -129,7 +132,7 @@ function scheduleLine(key, group, compact = false) {
     line.append(node("p", "muted summary", "Графік ще недоступний"));
     return line;
   }
-  line.append(makeTimeline(intervals));
+  line.append(makeTimeline(intervals, key === currentDay));
   if (!compact) {
     const scale = node("div", "scale muted");
     for (const hour of ["00", "06", "12", "18", "24"]) scale.append(node("span", "", hour));
@@ -145,9 +148,10 @@ function renderLocations() {
   list.replaceChildren();
   timers.length = 0;
   if (!locations.length) {
-    const empty = node("div", "panel empty");
-    empty.append(node("strong", "", "Збережіть свою чергу"),
-      node("p", "muted", "Додайте локацію, щоб бачити її графік і час до наступного перемикання."));
+    const empty = node("button", "panel empty");
+    empty.type = "button";
+    empty.onclick = () => openEditor();
+    empty.append(node("span", "empty-plus", "＋"), node("span", "muted", "Додайте першу локацію"));
     list.append(empty);
   }
   for (const location of locations) {
@@ -156,10 +160,10 @@ function renderLocations() {
     const header = node("div", "section-head");
     const title = node("div", "location-title");
     const identity = node("div", "identity");
-    identity.append(node("h3", "", location.label), node("p", "muted", `Черга ${location.group}`));
+    identity.append(node("h3", "", location.label));
     title.append(iconImage(location.icon), identity);
     const actions = node("div", "card-actions");
-    const edit = node("button", "square", "⋯");
+    const edit = node("button", "square", "⋮");
     edit.type = "button";
     edit.setAttribute("aria-label", `Редагувати локацію ${location.label}`);
     edit.onclick = () => openEditor(location);
@@ -183,25 +187,32 @@ function renderLocations() {
     progress.setAttribute("aria-label", "Прогрес поточного періоду");
     timer.append(status, label, time, progress);
     timers.push({ group: location.group, timer, status, label, time, progress });
-    card.append(header, timer);
+    card.append(header, node("p", "muted location-region", `Львівська обл. · Група ${location.group}`), timer);
     for (const [label, key] of [["Сьогодні", currentDay], ["Завтра", nextDay(currentDay)]]) {
       const section = node("section", "day");
       section.append(node("h4", "", `${label} · ${dateFormat.format(new Date(key))}`), scheduleLine(key, location.group));
       card.append(section);
     }
+    const statistics = node("button", "location-statistics", "Статистика світла");
+    statistics.type = "button";
+    statistics.onclick = () => openStats(location.id);
+    card.append(statistics);
     list.append(card);
   }
   updateTimers(Date.now());
 }
 
 function updateTimers(now) {
+  document.documentElement.style.setProperty("--now", `${minuteOfDay(now) / 14.4}%`);
   const periods = new Map();
   for (const { group, timer, status, label, time, progress } of timers) {
     if (!periods.has(group)) periods.set(group, powerPeriod(snapshot.days, currentDay, group, now));
     const period = periods.get(group);
     timer.dataset.state = period ? (period.off ? "off" : "on") : "unknown";
-    status.textContent = period ? (period.off ? "Без світла за графіком" : "Світло є за графіком") : "Очікуємо графік";
     const end = period?.end;
+    const endTime = end && clock(minuteOfDay(end));
+    status.textContent = period ? (period.off ? "Немає світла" : "Світло є") +
+      (endTime ? ` до ${endTime}${dayKey(end) !== currentDay ? " завтра" : ""}` : "") : "Очікуємо графік";
     label.textContent = end ? (period.off ? "До ввімкнення" : "До вимкнення") :
       (period && !period.off && !snapshot.days[nextDay(currentDay)]?.[group]
         ? "До кінця доби без вимкнень (графік на завтра очікується)"
@@ -313,8 +324,9 @@ function renderStats() {
   const keys = Array.from({ length: range }, (_, i) => new Date(end - i * 86400000).toISOString().slice(0, 10));
   list.append(node("p", "muted", `${dateFormat.format(new Date(keys.at(-1)))} — ${dateFormat.format(new Date(keys[0]))} · Київ`));
   const lines = [`Світло Львів · Статистика за ${range} дн. до ${currentDay}`];
-  if (!locations.length) list.append(node("p", "muted", "Додайте локацію для звіту."));
-  for (const { label, group } of locations) {
+  const selected = statsLocation ? locations.filter(location => location.id === statsLocation) : locations;
+  if (!selected.length) list.append(node("p", "muted", "Додайте локацію для звіту."));
+  for (const { label, group } of selected) {
     const known = keys.map(key => snapshot.days[key]?.[group]).filter(Array.isArray);
     const off = known.flat().reduce((sum, [start, end]) => sum + end - start, 0);
     const total = known.length * 1440;
@@ -327,14 +339,16 @@ function renderStats() {
     list.append(card);
     lines.push(`${label} · ${group}: ${summary}`);
   }
-  return locations.length ? lines.join("\n") : "";
+  return selected.length ? lines.join("\n") : "";
 }
 
-$("stats").onclick = () => {
+function openStats(id) {
+  statsLocation = id;
   $("stats-status").textContent = "";
   renderStats();
   $("stats-dialog").showModal();
-};
+}
+$("stats").onclick = () => openStats();
 $("stats-range").onchange = $("stats-custom").oninput = renderStats;
 $("stats-share").hidden = !navigator.share;
 $("stats-copy").onclick = async () => {
@@ -369,14 +383,14 @@ function renderOverview() {
   $("overview-today").setAttribute("aria-pressed", String(!overviewTomorrow));
   $("overview-tomorrow").setAttribute("aria-pressed", String(overviewTomorrow));
   const list = $("overview-list");
-  list.replaceChildren(node("p", "muted overview-date", dateFormat.format(new Date(key))));
+  list.replaceChildren(node("p", "overview-date", `Графік на ${dateFormat.format(new Date(key))}`));
   const saved = new Set(locations.filter(item => item.region === $("overview-region").value).map(item => item.group));
   $("groups-all").setAttribute("aria-pressed", String(!onlySaved));
   $("groups-saved").setAttribute("aria-pressed", String(onlySaved));
   if (onlySaved && !saved.size) list.append(node("p", "muted", "Збережених груп ще немає."));
   for (const group of GROUPS.filter(group => !onlySaved || saved.has(group))) {
     const row = node("div", saved.has(group) ? "group-row saved" : "group-row");
-    row.append(node("strong", "", group), scheduleLine(key, group, true));
+    row.append(node("strong", "", `Група ${group}`), scheduleLine(key, group, true));
     list.append(row);
   }
 }
@@ -434,6 +448,10 @@ $("delete").onclick = () => {
   commitLocations();
 };
 $("add").onclick = () => openEditor();
+$("home-address").onclick = () => {
+  openEditor();
+  $("address-open").click();
+};
 document.querySelectorAll(".close").forEach(button => { button.onclick = () => button.closest("dialog").close(); });
 $("all-groups").onclick = () => { renderOverview(); $("overview").showModal(); };
 $("overview-region").onchange = renderOverview;

@@ -1,3 +1,5 @@
+import { ADDRESS_PROXY_URL } from "./api-config.js";
+
 const $ = id => document.getElementById(id);
 const collator = new Intl.Collator("uk", { numeric: true, sensitivity: "base" });
 const normalize = value => value.toLocaleLowerCase("uk").replace(/[’ʼ']/g, "").trim();
@@ -25,20 +27,30 @@ async function cityAddresses(id) {
   return data[id] ?? [[], {}];
 }
 
-async function liveHouses(city, street) {
-  const url = new URL("/api/addresses", liveAddressOrigin);
+async function requestHouses(origin, city, street, timeout) {
+  const url = new URL("/api/addresses", origin);
   url.search = new URLSearchParams({ city, street });
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const response = await fetch(url, { signal: controller.signal });
     if (!response.ok) throw new Error();
-    return await response.json();
-  } catch {
-    throw new Error("Для цієї вулиці немає збережених будинків, а живий пошук недоступний.");
+    const rows = await response.json();
+    if (!Array.isArray(rows)) throw new Error();
+    return rows;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function liveHouses(city, street, saved) {
+  if (ADDRESS_PROXY_URL) {
+    try { return await requestHouses(ADDRESS_PROXY_URL, city, street, 12000); }
+    catch { /* Continue with saved data or the Pages proxy. */ }
+  }
+  if (saved !== undefined) return saved;
+  try { return await requestHouses(liveAddressOrigin, city, street, 12000); }
+  catch { throw new Error("Для цієї вулиці немає збережених будинків, а живий пошук недоступний."); }
 }
 
 export function setupAddress(onSelect) {
@@ -113,7 +125,7 @@ export function setupAddress(onSelect) {
       houseInput.disabled = true;
       $("houses").replaceChildren();
       const city = selectedCity;
-      load(() => Object.hasOwn(buildings, id) ? buildings[id] : liveHouses(city, id), rows => {
+      load(() => liveHouses(city, id, buildings[id]), rows => {
         houses = rows.sort((a, b) => collator.compare(a[0], b[0]));
         houseInput.disabled = !houses.length;
         renderHouses();

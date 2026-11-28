@@ -13,6 +13,11 @@ export function dayKey(timestamp) {
   return `${year}-${month}-${day}`;
 }
 
+export function minuteOfDay(timestamp) {
+  const { hour, minute } = kyivParts(timestamp);
+  return Number(hour) * 60 + Number(minute);
+}
+
 export function nextDay(key) {
   return new Date(Date.parse(key) + 86400000).toISOString().slice(0, 10);
 }

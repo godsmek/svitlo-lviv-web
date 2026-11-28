@@ -1,6 +1,7 @@
 import { dayKey, nextDay, parseDay } from "./schedule.js";
 
 export const API_BASE_URL = "https://api.svitlo-lviv.pp.ua";
+export const ADDRESS_PROXY_URL = "https://svitlo-lviv-web.vercel.app";
 export const SCHEDULE_MIRROR_URL = "https://raw.githubusercontent.com/godsmek/svitlo-lviv-releases/main/schedule.json";
 const PAGES_HOST = "svitlo-lviv.pages.dev";
 
