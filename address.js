@@ -161,7 +161,9 @@ export function setupAddress(onSelect) {
   cityInput.oninput = () => { resetStreet(); renderCities(); };
   streetInput.oninput = () => { resetHouse(); renderStreets(); };
   houseInput.oninput = renderHouses;
-  dialog.addEventListener("close", () => { revision++; });
+  dialog.addEventListener("close", () => {
+    if (!dialog.open) revision++;
+  });
   $("address-open").onclick = () => {
     cityInput.value = "";
     resetStreet();
