@@ -2,7 +2,7 @@ import { GROUPS, dayKey, nextDay, minuteOfDay, powerPeriod, clock } from "./sche
 import { setupAddress } from "./address.js";
 import { installed, onIOS, syncPush } from "./web-push.js";
 import { loadSchedule } from "./api-config.js";
-import { DEFAULT_ICON, LOCATION_ICONS } from "./location-icons.js";
+import { DEFAULT_ICON, LOCATION_ICONS, locationIconUrl } from "./location-icons.js";
 
 const $ = id => document.getElementById(id);
 const region = { id: "lviv", name: "Львівська область" };
@@ -61,7 +61,7 @@ function applyTheme() {
 
 function iconImage(name = DEFAULT_ICON, label = "") {
   const image = node("img", "location-icon");
-  image.src = `./assets/icons/${LOCATION_ICONS.has(name) ? name : DEFAULT_ICON}.webp`;
+  image.src = locationIconUrl(name);
   image.alt = label;
   image.width = image.height = 44;
   return image;
