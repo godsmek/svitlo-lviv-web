@@ -40,8 +40,7 @@ function node(tag, className, text) {
   return element;
 }
 
-function showWhatsNew() {
-  if (!locations.length || read("lastSeenWhatsNew", null) === WHATS_NEW_VERSION) return;
+function setupWhatsNew() {
   const dialog = $("whats-new");
   $("whats-new-items").replaceChildren(...WHATS_NEW_ITEMS.map(({ title, description }) => {
     const item = node("li");
@@ -49,6 +48,7 @@ function showWhatsNew() {
     return item;
   }));
   dialog.addEventListener("close", () => write("lastSeenWhatsNew", WHATS_NEW_VERSION), { once: true });
+  $("whats-new-open").onclick = () => dialog.showModal();
   dialog.addEventListener("click", event => {
     if (event.target !== dialog) return;
     const { left, top, right, bottom } = dialog.getBoundingClientRect();
@@ -62,8 +62,10 @@ function showWhatsNew() {
     document.removeEventListener("close", openWhenClear, true);
     if (locations.length && read("lastSeenWhatsNew", null) !== WHATS_NEW_VERSION) dialog.showModal();
   }
-  document.addEventListener("close", openWhenClear, true);
-  openWhenClear();
+  if (locations.length && read("lastSeenWhatsNew", null) !== WHATS_NEW_VERSION) {
+    document.addEventListener("close", openWhenClear, true);
+    openWhenClear();
+  }
 }
 
 let locations = read("locations", []);
@@ -630,7 +632,7 @@ const openAddress = setupAddress((group, address) => {
 });
 applyTheme();
 renderLocations();
-showWhatsNew();
+setupWhatsNew();
 refresh();
 setInterval(() => {
   if (document.hidden) return;
