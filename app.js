@@ -7,6 +7,17 @@ import { DEFAULT_ICON, LOCATION_ICONS, locationIconUrl } from "./location-icons.
 const $ = id => document.getElementById(id);
 const region = { id: "lviv", name: "Львівська область" };
 const settings = matchMedia("(prefers-color-scheme: dark)");
+const WHATS_NEW_VERSION = "2026-12-11-v180";
+const WHATS_NEW_ITEMS = [
+  {
+    title: "Аварійно-ремонтні роботи та тимчасова зміна черги",
+    description: "У меню «Сповіщення» прив’яжіть адресу до картки й увімкніть новий перемикач, щоб отримувати сповіщення про ремонти або тимчасове переведення будинку на іншу чергу.",
+  },
+  {
+    title: "3 нові аптечні іконки",
+    description: "У каталозі іконок локацій доступні «Аптека», «Аптека 2» та «Аптека 3».",
+  },
+];
 const dateFormat = new Intl.DateTimeFormat("uk-UA", { timeZone: "UTC", day: "numeric", month: "long" });
 const updateFormat = new Intl.DateTimeFormat("uk-UA", {
   timeZone: "Europe/Kyiv", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit",
@@ -27,6 +38,32 @@ function node(tag, className, text) {
   element.className = className;
   if (text !== undefined) element.textContent = text;
   return element;
+}
+
+function showWhatsNew() {
+  if (!locations.length || read("lastSeenWhatsNew", null) === WHATS_NEW_VERSION) return;
+  const dialog = $("whats-new");
+  $("whats-new-items").replaceChildren(...WHATS_NEW_ITEMS.map(({ title, description }) => {
+    const item = node("li");
+    item.append(node("h3", "", title), node("p", "muted", description));
+    return item;
+  }));
+  dialog.addEventListener("close", () => write("lastSeenWhatsNew", WHATS_NEW_VERSION), { once: true });
+  dialog.addEventListener("click", event => {
+    if (event.target !== dialog) return;
+    const { left, top, right, bottom } = dialog.getBoundingClientRect();
+    if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom) {
+      dialog.close();
+    }
+  });
+
+  function openWhenClear() {
+    if (document.querySelector("dialog[open]")) return;
+    document.removeEventListener("close", openWhenClear, true);
+    if (locations.length && read("lastSeenWhatsNew", null) !== WHATS_NEW_VERSION) dialog.showModal();
+  }
+  document.addEventListener("close", openWhenClear, true);
+  openWhenClear();
 }
 
 let locations = read("locations", []);
@@ -593,6 +630,7 @@ const openAddress = setupAddress((group, address) => {
 });
 applyTheme();
 renderLocations();
+showWhatsNew();
 refresh();
 setInterval(() => {
   if (document.hidden) return;
