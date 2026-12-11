@@ -197,7 +197,9 @@ dialog {
   padding: 16px;
 }
 dialog::backdrop { background: #08121e9c; }
-#whats-new-items { display: grid; gap: 14px; list-style: none; margin: 16px 0; padding: 0; }
+.whats-new-developer { margin: 4px 0 14px; }
+.whats-new-heading { border-top: 1px solid var(--line); margin: 0; padding-top: 12px; font-size: 1rem; }
+#whats-new-items { display: grid; gap: 14px; list-style: none; margin: 10px 0 16px; padding: 0; }
 #whats-new-items h3 { margin: 0 0 4px; font-size: 1rem; }
 #whats-new-items p { margin: 0; }
 #whats-new form { display: flex; justify-content: flex-end; }
