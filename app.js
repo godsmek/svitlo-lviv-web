@@ -108,7 +108,9 @@ function unreadCount(id) {
 }
 
 function historyLabel(id) {
-  return "Історія сповіщень (" + unreadCount(id) + ")";
+  const total = savedNotifications.get(id)?.length ?? 0;
+  const unread = unreadCount(id);
+  return `Історія сповіщень (${total}${unread ? ` · нових: ${unread}` : ""})`;
 }
 
 function setBellBadge(bell, location) {
