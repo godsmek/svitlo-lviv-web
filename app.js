@@ -3,12 +3,17 @@ import { setupAddress } from "./address.js";
 import { installed, onIOS, syncPush } from "./web-push.js";
 import { loadSchedule } from "./api-config.js";
 import { DEFAULT_ICON, LOCATION_ICONS, locationIconUrl } from "./location-icons.js";
+import "./notification-history.js";
 
 const $ = id => document.getElementById(id);
 const region = { id: "lviv", name: "Львівська область" };
 const settings = matchMedia("(prefers-color-scheme: dark)");
-const WHATS_NEW_VERSION = "2026-12-11-v180";
+const WHATS_NEW_VERSION = "2026-12-11-history";
 const WHATS_NEW_ITEMS = [
+  {
+    title: "Історія сповіщень для кожної локації",
+    description: "Переглядайте останні 30 повідомлень із повним текстом. У меню картки та в налаштуваннях сповіщень видно кількість непрочитаних.",
+  },
   {
     title: "Аварійно-ремонтні роботи та тимчасова зміна черги",
     description: "У меню «Сповіщення» прив’яжіть адресу до картки й увімкніть новий перемикач, щоб отримувати сповіщення про ремонти або тимчасове переведення будинку на іншу чергу.",
@@ -86,6 +91,158 @@ let lastRequest = 0;
 let refreshing = false;
 const timers = [];
 const form = $("location-form");
+const notificationHistory = globalThis.svitloNotificationHistory;
+const historyChanges = typeof BroadcastChannel === "function" ? new BroadcastChannel("svitlo-history") : null;
+let savedNotifications = new Map();
+let historyLocationId;
+let menuLocationId;
+let historyUnavailable = false;
+let historyRefresh = 0;
+
+function unreadCount(id) {
+  return savedNotifications.get(id)?.filter(item => !item.isRead).length ?? 0;
+}
+
+function historyLabel(id) {
+  return "Історія сповіщень (" + unreadCount(id) + ")";
+}
+
+function setBellBadge(bell, location) {
+  const count = unreadCount(location.id);
+  bell.classList.toggle("has-unread", count > 0);
+  bell.setAttribute("aria-label", "Сповіщення для " + location.label
+    + (count ? " · непрочитаних " + count : ""));
+}
+
+async function refreshNotificationHistory() {
+  const refresh = ++historyRefresh;
+  try {
+    const data = await notificationHistory.all();
+    if (refresh !== historyRefresh) return data;
+    savedNotifications = data;
+    historyUnavailable = false;
+  } catch {
+    if (refresh !== historyRefresh) return;
+    historyUnavailable = true;
+  }
+  const byId = new Map(locations.map(location => [location.id, location]));
+  for (const bell of $("locations").querySelectorAll(".notify")) {
+    const location = byId.get(bell.closest(".location").dataset.location);
+    if (location) setBellBadge(bell, location);
+  }
+  if ($("location-menu").open) $("location-history-open").textContent = historyLabel(menuLocationId);
+  if ($("notifications").open) $("push-history-open").textContent = historyLabel(pushLocation.id);
+  if ($("notification-history").open) renderNotificationHistory();
+  return savedNotifications;
+}
+
+async function syncHistoryLocations() {
+  try {
+    // Use the persisted list when multiple tabs write settings for the same origin.
+    const saved = JSON.parse(localStorage.getItem("svitlo.locations") ?? "[]");
+    if (Array.isArray(saved)) await notificationHistory.replaceLocations(saved);
+  } catch { /* The cards can still be used when local storage is unavailable. */ }
+  await refreshNotificationHistory();
+}
+
+function openLocationMenu(location) {
+  menuLocationId = location.id;
+  $("location-menu-title").textContent = location.label;
+  $("location-history-open").textContent = historyLabel(location.id);
+  $("location-menu").showModal();
+  refreshNotificationHistory();
+}
+
+function renderNotificationHistory() {
+  const entries = savedNotifications.get(historyLocationId) ?? [];
+  $("history-read-all").disabled = historyUnavailable || !entries.some(entry => !entry.isRead);
+  $("history-clear").disabled = historyUnavailable || !entries.length;
+  $("history-status").textContent = historyUnavailable ? "Не вдалося відкрити історію сповіщень."
+    : entries.length ? "" : "Сповіщень поки немає.";
+  $("history-entries").replaceChildren(...entries.map(entry => {
+    const item = node("li", "");
+    const button = node("button", "history-entry" + (entry.isRead ? "" : " unread"));
+    button.type = "button";
+    if (!entry.isRead) button.append(node("span", "visually-hidden", "Непрочитане"));
+    button.append(node("strong", "history-entry-title", entry.title),
+      node("span", "muted", entry.timestamp), node("span", "history-preview", entry.fullText));
+    button.onclick = () => openNotificationEntry(entry);
+    item.append(button);
+    return item;
+  }));
+}
+
+async function changeHistory(action) {
+  try {
+    await action();
+    historyChanges?.postMessage("changed");
+    await refreshNotificationHistory();
+  } catch {
+    $("history-status").textContent = "Не вдалося зберегти зміни в історії.";
+  }
+}
+
+function openNotificationEntry(entry) {
+  $("history-entry-heading").textContent = entry.title;
+  $("history-entry-time").textContent = entry.timestamp;
+  $("history-entry-text").textContent = entry.fullText;
+  $("notification-entry").showModal();
+  if (!entry.isRead) changeHistory(() => notificationHistory.markRead(entry.locationId, entry.id));
+}
+
+function openNotificationHistory(locationId, entryId) {
+  const location = locations.find(item => item.id === locationId);
+  if (!location) return;
+  historyLocationId = locationId;
+  $("history-title").textContent = "Історія сповіщень · " + location.label;
+  renderNotificationHistory();
+  $("notification-history").showModal();
+  refreshNotificationHistory().then(data => {
+    if (!entryId || historyLocationId !== locationId || !$("notification-history").open) return;
+    const entry = data?.get(locationId)?.find(item => item.id === entryId);
+    if (entry && !$("notification-entry").open) openNotificationEntry(entry);
+  });
+}
+
+function openNotificationFromUrl() {
+  const url = new URL(window.location.href);
+  const id = url.searchParams.get("notification-location");
+  if (!id) return;
+  const entry = url.searchParams.get("notification-entry");
+  url.searchParams.delete("notification-location");
+  url.searchParams.delete("notification-entry");
+  window.history.replaceState(window.history.state, "", url);
+  openNotificationHistory(id, entry);
+}
+
+$("location-history-open").onclick = () => {
+  $("location-menu").close();
+  openNotificationHistory(menuLocationId);
+};
+$("location-edit-open").onclick = () => {
+  $("location-menu").close();
+  const location = locations.find(item => item.id === menuLocationId);
+  if (location) openEditor(location);
+};
+$("push-history-open").onclick = () => {
+  $("notifications").close();
+  openNotificationHistory(pushLocation.id);
+};
+$("history-read-all").onclick = () => changeHistory(() => notificationHistory.markRead(historyLocationId));
+$("history-clear").onclick = () => $("history-confirm-clear").showModal();
+$("history-confirm-clear").addEventListener("close", () => {
+  if ($("history-confirm-clear").returnValue === "clear") {
+    changeHistory(() => notificationHistory.clear(historyLocationId));
+  }
+  $("history-confirm-clear").returnValue = "";
+});
+if (historyChanges) historyChanges.onmessage = refreshNotificationHistory;
+navigator.serviceWorker?.addEventListener("message", event => {
+  if (event.data?.type === "notification-history-changed") refreshNotificationHistory();
+});
+window.addEventListener("storage", event => {
+  if (event.key === "svitlo.locations") syncHistoryLocations();
+});
 
 function applyTheme() {
   const choices = [...$("theme-select").querySelectorAll("input")];
@@ -139,6 +296,7 @@ function attachDrag(handle, card, id) {
     locations.splice(to, 0, ...locations.splice(from, 1));
     write("locations", locations);
     renderLocations();
+    syncHistoryLocations();
   }
   handle.onpointerdown = event => {
     if (event.button !== 0 || locations.length < 2) return;
@@ -207,11 +365,12 @@ function renderLocations() {
     const actions = node("div", "card-actions");
     const edit = node("button", "square", "⋮");
     edit.type = "button";
-    edit.setAttribute("aria-label", `Редагувати локацію ${location.label}`);
-    edit.onclick = () => openEditor(location);
+    edit.setAttribute("aria-label", "Меню локації " + location.label);
+    edit.setAttribute("aria-haspopup", "dialog");
+    edit.onclick = () => openLocationMenu(location);
     const notify = node("button", "square notify", "🔔");
     notify.type = "button";
-    notify.setAttribute("aria-label", `Сповіщення для ${location.label}`);
+    setBellBadge(notify, location);
     notify.onclick = () => openPush(location.id);
     const drag = node("button", "square drag", "⠿");
     drag.type = "button";
@@ -295,6 +454,7 @@ function commitLocations() {
   write("locations", locations);
   $("editor").close();
   renderLocations();
+  syncHistoryLocations();
   reconcilePush();
 }
 
@@ -345,6 +505,7 @@ function openPush(id) {
   const location = locations.find(item => item.id === id);
   pushLocation = location;
   pushAddress = location.address ?? null;
+  $("push-history-open").textContent = historyLabel(id);
   $("push-title").textContent = `Сповіщення · ${location.label}`;
   const events = location.push ?? [];
   pushForm.elements.change.checked = events.includes("change");
@@ -354,6 +515,7 @@ function openPush(id) {
   renderPushAddress();
   $("push-status").textContent = pushUnavailable();
   $("notifications").showModal();
+  refreshNotificationHistory();
 }
 
 pushForm.onsubmit = async event => {
@@ -375,6 +537,7 @@ pushForm.onsubmit = async event => {
     showPushFeedback("Сховище браузера недоступне. Вибір збережено до закриття вкладки.");
     return;
   }
+  syncHistoryLocations();
   const unavailable = pushUnavailable();
   if (unavailable) {
     if (enabled) showPushFeedback(unavailable);
@@ -605,6 +768,7 @@ window.addEventListener("online", refresh);
 window.addEventListener("online", reconcilePush);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && Date.now() - lastRequest >= 60000) refresh();
+  if (!document.hidden) refreshNotificationHistory();
 });
 
 $("install").hidden = installed();
@@ -632,6 +796,8 @@ const openAddress = setupAddress((group, address) => {
 });
 applyTheme();
 renderLocations();
+syncHistoryLocations();
+openNotificationFromUrl();
 setupWhatsNew();
 refresh();
 setInterval(() => {

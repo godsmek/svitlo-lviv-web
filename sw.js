@@ -1,8 +1,9 @@
-const CACHE = "svitlo-pwa-static-v17";
+importScripts("./notification-history.js");
+const CACHE = "svitlo-pwa-static-v18";
 const DATA_CACHE = "svitlo-pwa-data-v2";
 const FILES = [
   "./index.html", "./styles.css", "./app.js", "./schedule.js", "./address.js", "./web-push.js",
-  "./api-config.js", "./location-icons.js",
+  "./api-config.js", "./location-icons.js", "./notification-history.js",
   "./manifest.webmanifest", "./icons/icon-180.png", "./icons/icon-192.png", "./icons/icon-512.png",
 ].map(path => new URL(path, self.registration.scope).href);
 const SHELL = FILES[0];
@@ -71,10 +72,18 @@ self.addEventListener("fetch", event => {
 self.addEventListener("push", event => {
   let data;
   try { data = event.data?.json(); } catch { data = null; }
-  event.waitUntil(self.registration.showNotification(data?.title || "Світло Львів", {
-    body: data?.body || "Відкрийте «Світло», щоб переглянути графік.",
-    icon: "./icons/icon-192.png", tag: data?.tag,
-  }));
+  const title = data?.title || "Світло Львів";
+  const body = data?.body || "Відкрийте «Світло», щоб переглянути графік.";
+  event.waitUntil((async () => {
+    const entry = await self.svitloNotificationHistory.record({ title, body, tag: data?.tag }).catch(() => null);
+    await self.registration.showNotification(title, {
+      body, icon: "./icons/icon-192.png", tag: data?.tag, data: entry,
+    });
+    if (entry) {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const client of windows) client.postMessage({ type: "notification-history-changed" });
+    }
+  })());
 });
 
 self.addEventListener("notificationclick", event => {
@@ -83,6 +92,16 @@ self.addEventListener("notificationclick", event => {
     const scope = self.registration.scope;
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const existing = windows.find(client => client.url.startsWith(scope));
+    const entry = event.notification.data;
+    if (entry?.locationId && entry?.entryId) {
+      const url = new URL(scope);
+      url.searchParams.set("notification-location", entry.locationId);
+      url.searchParams.set("notification-entry", entry.entryId);
+      const client = existing ? await existing.navigate(url.href).catch(() => null) : null;
+      if (client) await client.focus();
+      else await self.clients.openWindow(url.href);
+      return;
+    }
     if (existing) await existing.focus();
     else await self.clients.openWindow(scope);
   })());

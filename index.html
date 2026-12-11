@@ -137,6 +137,7 @@
   </dialog>
   <dialog id="notifications" aria-labelledby="push-title">
     <div class="section-head"><h2 id="push-title">Сповіщення</h2><button type="button" class="square close" aria-label="Закрити">×</button></div>
+    <button id="push-history-open" class="history-action" type="button">Історія сповіщень (0)</button>
     <p id="push-status" class="muted" role="status"></p>
     <form id="push-form">
       <fieldset class="setting-list">
@@ -151,6 +152,35 @@
         </div>
       </fieldset>
       <button class="primary" type="submit">Зберегти сповіщення</button>
+    </form>
+  </dialog>
+  <dialog id="location-menu" aria-labelledby="location-menu-title">
+    <div class="section-head"><h2 id="location-menu-title"></h2><button type="button" class="square close" aria-label="Закрити">×</button></div>
+    <div class="history-toolbar">
+      <button id="location-history-open" type="button">Історія сповіщень (0)</button>
+      <button id="location-edit-open" type="button">Редагувати локацію</button>
+    </div>
+  </dialog>
+  <dialog id="notification-history" aria-labelledby="history-title">
+    <div class="section-head"><h2 id="history-title"></h2><button type="button" class="square close" aria-label="Закрити">×</button></div>
+    <div class="history-toolbar">
+      <button id="history-read-all" type="button">✓ Позначити всі прочитаними</button>
+      <button id="history-clear" class="danger" type="button">Очистити історію</button>
+    </div>
+    <p id="history-status" class="muted" role="status"></p>
+    <ul id="history-entries"></ul>
+  </dialog>
+  <dialog id="notification-entry" aria-labelledby="history-entry-heading">
+    <div class="section-head"><h2 id="history-entry-heading"></h2><button type="button" class="square close" aria-label="Закрити">×</button></div>
+    <p id="history-entry-time" class="muted"></p>
+    <p id="history-entry-text"></p>
+  </dialog>
+  <dialog id="history-confirm-clear" aria-labelledby="history-confirm-title">
+    <h2 id="history-confirm-title">Очистити історію?</h2>
+    <p>Усі сповіщення цієї локації буде видалено.</p>
+    <form class="history-toolbar" method="dialog">
+      <button value="cancel" autofocus>Скасувати</button>
+      <button class="danger" value="clear">Очистити</button>
     </form>
   </dialog>
   <dialog id="whats-new" aria-labelledby="whats-new-title">
