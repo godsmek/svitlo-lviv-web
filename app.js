@@ -8,8 +8,12 @@ import "./notification-history.js";
 const $ = id => document.getElementById(id);
 const region = { id: "lviv", name: "Львівська область" };
 const settings = matchMedia("(prefers-color-scheme: dark)");
-const WHATS_NEW_VERSION = "2026-12-11-history";
+const WHATS_NEW_VERSION = "2026-12-11-emergency-completed";
 const WHATS_NEW_ITEMS = [
+  {
+    title: "Сповіщення про завершення аварійних робіт",
+    description: "Якщо для прив’язаної адреси ввімкнено адресні сповіщення, повідомлення про завершення робіт надійде після підтвердження від Львівобленерго й збережеться в історії локації.",
+  },
   {
     title: "Історія сповіщень для кожної локації",
     description: "Переглядайте останні 30 повідомлень із повним текстом. У меню картки та в налаштуваннях сповіщень видно кількість непрочитаних.",
