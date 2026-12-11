@@ -250,6 +250,8 @@ select {
 .setting-list input[type="radio"] { width: 20px; min-height: 20px; margin: 0; accent-color: var(--amber); }
 .setting-list .switch, #push-form .setting-list label { justify-content: space-between; }
 .setting-list select { width: auto; }
+.push-address { padding: 4px 14px 12px; }
+.push-address p { margin: 0 0 6px; overflow-wrap: anywhere; }
 .switch input { appearance: none; width: 40px; min-width: 40px; min-height: 24px; margin: 0; padding: 2px; border-radius: 20px; background: var(--solid); }
 .switch input::before { content: ""; display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); }
 .switch input:checked { background: var(--amber); border-color: var(--amber); }

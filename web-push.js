@@ -40,7 +40,9 @@ export function syncPush(locations, allowSubscribe = false) {
 
 async function updateSubscription(locations, allowSubscribe) {
   const options = new Map();
-  for (const { group, push } of locations) {
+  const addressOptions = new Map();
+  for (const { group, push, address, notifyAddressAlerts } of locations) {
+    if (notifyAddressAlerts && address?.accountId) addressOptions.set(address.accountId, address);
     if (!push?.length) continue;
     if (!options.has(group)) options.set(group, new Set());
     push.forEach(event => options.get(group).add(event));
@@ -48,8 +50,10 @@ async function updateSubscription(locations, allowSubscribe) {
   const storedEndpoint = localStorage.getItem(endpointKey);
   const preferences = [...options].sort(([a], [b]) => a.localeCompare(b))
     .map(([group, events]) => ({ group, events: [...events].sort() }));
-  const signature = JSON.stringify(preferences);
-  if (!options.size && !storedEndpoint) return;
+  const addresses = [...addressOptions.values()].sort((a, b) => a.accountId - b.accountId);
+  const enabled = options.size || addresses.length;
+  const signature = JSON.stringify(addresses.length ? { preferences, addresses } : preferences);
+  if (!enabled && !storedEndpoint) return;
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
     throw new Error("Цей браузер не підтримує Web Push.");
   }
@@ -61,7 +65,7 @@ async function updateSubscription(locations, allowSubscribe) {
     owner = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
     localStorage.setItem(ownerKey, owner);
   }
-  if (!options.size) {
+  if (!enabled) {
     await request("unsubscribe", { endpoint: storedEndpoint, owner });
     await subscription?.unsubscribe();
     localStorage.removeItem(endpointKey);
@@ -81,7 +85,7 @@ async function updateSubscription(locations, allowSubscribe) {
     await request("unsubscribe", { endpoint: storedEndpoint, owner });
   }
   await request("subscribe", {
-    ...subscription.toJSON(), owner, preferences,
+    ...subscription.toJSON(), owner, preferences, addresses,
   });
   localStorage.setItem(endpointKey, subscription.endpoint);
   localStorage.setItem(syncedKey, signature);

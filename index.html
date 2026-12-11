@@ -143,6 +143,11 @@
         <label class="switch">Зміна графіка <input type="checkbox" name="change" role="switch"></label>
         <label>До вимкнення <select name="off"><option value="">Вимкнено</option><option value="off15">За 15 хвилин</option><option value="off30">За 30 хвилин</option></select></label>
         <label class="switch">За 10 хвилин до ввімкнення <input type="checkbox" name="on10" role="switch"></label>
+        <label class="switch">Аварійно-ремонтні роботи та тимчасова зміна черги <input type="checkbox" name="addressAlert" role="switch"></label>
+        <div class="push-address">
+          <p id="push-address-label" class="muted" hidden></p>
+          <button id="push-address-open" type="button">Прив’язати адресу</button>
+        </div>
       </fieldset>
       <button class="primary" type="submit">Зберегти сповіщення</button>
     </form>

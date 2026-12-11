@@ -34,12 +34,14 @@ let theme = read("theme", null);
 let snapshot = read("schedule", { days: {}, fetchedAt: 0 });
 let currentDay = dayKey(Date.now());
 let editing = null;
+let editorAddress = null;
 let draftOrder = [];
 let overviewTomorrow = false;
 let onlySaved = false;
 let selectedIcon = DEFAULT_ICON;
 let statsLocation;
 let pushLocation;
+let pushAddress;
 let pushSave = 0;
 let lastRequest = 0;
 let refreshing = false;
@@ -236,6 +238,7 @@ function updateOrderButtons() {
 
 function openEditor(location) {
   editing = location?.id ?? null;
+  editorAddress = location?.address ?? null;
   selectedIcon = LOCATION_ICONS.has(location?.icon) ? location.icon : DEFAULT_ICON;
   $("icons-open").textContent = `Іконка · ${LOCATION_ICONS.get(selectedIcon)}`;
   draftOrder = locations.map(item => item.id);
@@ -275,14 +278,41 @@ function showPushFeedback(message) {
 }
 
 const pushForm = $("push-form");
+function renderPushAddress() {
+  const label = $("push-address-label");
+  label.textContent = pushAddress?.addressLabel ?? "";
+  label.hidden = !pushAddress;
+  $("push-address-open").textContent = pushAddress ? "Змінити адресу" : "Прив’язати адресу";
+}
+
+function selectPushAddress(enable) {
+  openAddress((group, address) => {
+    if (!address) return false;
+    pushAddress = address;
+    if (enable) pushForm.elements.addressAlert.checked = true;
+    renderPushAddress();
+  });
+}
+
+$("push-address-open").onclick = () => selectPushAddress(!pushAddress);
+pushForm.elements.addressAlert.onchange = event => {
+  if (!pushAddress && event.target.checked) {
+    event.target.checked = false;
+    selectPushAddress(true);
+  }
+};
+
 function openPush(id) {
   const location = locations.find(item => item.id === id);
   pushLocation = location;
+  pushAddress = location.address ?? null;
   $("push-title").textContent = `Сповіщення · ${location.label}`;
   const events = location.push ?? [];
   pushForm.elements.change.checked = events.includes("change");
   pushForm.elements.off.value = events.find(event => event.startsWith("off")) ?? "";
   pushForm.elements.on10.checked = events.includes("on10");
+  pushForm.elements.addressAlert.checked = Boolean(pushAddress && location.notifyAddressAlerts);
+  renderPushAddress();
   $("push-status").textContent = pushUnavailable();
   $("notifications").showModal();
 }
@@ -293,7 +323,10 @@ pushForm.onsubmit = async event => {
   const location = pushLocation;
   const values = pushForm.elements;
   const events = [values.change.checked && "change", values.off.value, values.on10.checked && "on10"].filter(Boolean);
-  locations = locations.map(item => item.id === location.id ? { ...item, push: events } : item);
+  const notifyAddressAlerts = Boolean(pushAddress && values.addressAlert.checked);
+  const enabled = events.length || notifyAddressAlerts;
+  locations = locations.map(item => item.id === location.id
+    ? { ...item, push: events, address: pushAddress ?? undefined, notifyAddressAlerts } : item);
   const save = ++pushSave;
   dialog.close();
   showPushFeedback("");
@@ -305,11 +338,11 @@ pushForm.onsubmit = async event => {
   }
   const unavailable = pushUnavailable();
   if (unavailable) {
-    if (events.length) showPushFeedback(unavailable);
+    if (enabled) showPushFeedback(unavailable);
     return;
   }
   try {
-    if (events.length && Notification.permission !== "granted"
+    if (enabled && Notification.permission !== "granted"
         && await Notification.requestPermission() !== "granted") {
       if (save === pushSave) showPushFeedback("Вибір збережено. Щоб отримувати сповіщення, дозвольте їх у налаштуваннях браузера.");
       return;
@@ -453,8 +486,9 @@ form.onsubmit = event => {
   const group = form.elements.group.value;
   const label = form.elements.label.value.trim() || (locations.length && !editing ? `Група ${group}` : "Мій дім");
   const entry = {
+    ...locations.find(item => item.id === editing),
     id: editing ?? crypto.randomUUID(), label, region: form.elements.region.value, group, icon: selectedIcon,
-    push: locations.find(item => item.id === editing)?.push,
+    address: editorAddress ?? undefined,
   };
   const byId = new Map(locations.map(location => [location.id, location]));
   byId.set(entry.id, entry);
@@ -553,7 +587,10 @@ $("install-button").onclick = async () => {
   $(onIOS ? "install-ios" : "install-generic").hidden = false;
   $("install-button").setAttribute("aria-expanded", "true");
 };
-setupAddress(group => { form.elements.group.value = group; });
+const openAddress = setupAddress((group, address) => {
+  form.elements.group.value = group;
+  editorAddress = address;
+});
 applyTheme();
 renderLocations();
 refresh();

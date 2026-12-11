@@ -29,7 +29,7 @@ async function cityAddresses(id) {
 
 async function requestHouses(origin, city, street, timeout) {
   const url = new URL("/api/addresses", origin);
-  url.search = new URLSearchParams({ city, street });
+  url.search = new URLSearchParams({ city, street, details: "1" });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
@@ -60,6 +60,9 @@ export function setupAddress(onSelect) {
   const cityNames = new Map();
   let buildings = {};
   let selectedCity;
+  let selectedStreet;
+  let pick;
+  let cityRequest;
   let revision = 0;
   const cityInput = $("city-query");
   const streetInput = $("street-query");
@@ -108,10 +111,18 @@ export function setupAddress(onSelect) {
   }
 
   function renderHouses() {
-    const choices = houses.flatMap(([house, groups]) => groups.map(group => [house, group]));
+    const choices = houses.flatMap(([house, groups, accounts, otgId]) =>
+      groups.map(group => [house, group, accounts?.[group], otgId]));
     list("houses", choices.filter(([house]) => normalize(house).includes(normalize(houseInput.value))),
-      "", ([house, group]) => `Буд. ${house} · Група ${group}`, ([, group]) => {
-        onSelect(group);
+      "", ([house, group]) => `Буд. ${house} · Група ${group}`, ([buildingName, group, accountId, otgId]) => {
+        const binding = accountId > 0 && otgId > 0 ? {
+          accountId, otgId, cityId: selectedCity, streetId: selectedStreet, buildingName,
+          addressLabel: `${cityInput.value}, ${streetInput.value}, ${buildingName}`,
+        } : null;
+        if (pick(group, binding) === false) {
+          status.textContent = "Адресна прив’язка потребує живого довідника. Перевірте з’єднання й повторіть пошук.";
+          return;
+        }
         dialog.close();
       });
   }
@@ -125,6 +136,7 @@ export function setupAddress(onSelect) {
       houseInput.disabled = true;
       $("houses").replaceChildren();
       const city = selectedCity;
+      selectedStreet = id;
       load(() => liveHouses(city, id, buildings[id]), rows => {
         houses = rows.sort((a, b) => collator.compare(a[0], b[0]));
         houseInput.disabled = !houses.length;
@@ -170,21 +182,36 @@ export function setupAddress(onSelect) {
     buildings = {};
     $("streets").replaceChildren();
   }
-  cityInput.oninput = () => { resetStreet(); renderCities(); };
+  function showCities() {
+    if (cities.length) {
+      renderCities();
+      return;
+    }
+    load(() => {
+      cityRequest ??= lookup("./data/cities.json").catch(error => {
+        cityRequest = null;
+        throw error;
+      });
+      return cityRequest;
+    }, rows => {
+      cities = rows.sort((a, b) => collator.compare(a[1], b[1]));
+      for (const [, name] of cities) cityNames.set(name, (cityNames.get(name) ?? 0) + 1);
+      renderCities();
+    });
+  }
+  cityInput.oninput = () => { resetStreet(); showCities(); };
   streetInput.oninput = () => { resetHouse(); renderStreets(); };
   houseInput.oninput = renderHouses;
   dialog.addEventListener("close", () => {
     if (!dialog.open) revision++;
   });
-  $("address-open").onclick = () => {
+  function open(callback = onSelect) {
+    pick = callback;
     cityInput.value = "";
     resetStreet();
     dialog.showModal();
-    if (cities.length) renderCities();
-    else load(() => lookup("./data/cities.json"), rows => {
-      cities = rows.sort((a, b) => collator.compare(a[1], b[1]));
-      for (const [, name] of cities) cityNames.set(name, (cityNames.get(name) ?? 0) + 1);
-      renderCities();
-    });
-  };
+    showCities();
+  }
+  $("address-open").onclick = () => open();
+  return open;
 }
