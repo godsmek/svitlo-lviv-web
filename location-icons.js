@@ -1,9 +1,5 @@
 export const DEFAULT_ICON = "ic_location_home_badge";
-const SVG_ICONS = new Map([
-  ["pharmacy","Аптека"],
-  ["pharmacy_cross","Аптека 2"],
-  ["pharmacy_bowl","Аптека 3"],
-]);
+const PHARMACY_ICONS = new Set(["pharmacy", "pharmacy_cross", "pharmacy_bowl"]);
 
 export const LOCATION_ICONS = new Map([
   ["ic_location_home_badge","Дім"],
@@ -41,11 +37,13 @@ export const LOCATION_ICONS = new Map([
   ["ic_location_inverter","Інвертор"],
   ["ic_location_diesel","Дизель"],
   ["ic_location_solar_panel","Сонячна панель"],
-  ...SVG_ICONS,
 ]);
 
+export function locationIconId(id) {
+  if (PHARMACY_ICONS.has(id)) return "ic_location_hospital";
+  return LOCATION_ICONS.has(id) ? id : DEFAULT_ICON;
+}
+
 export function locationIconUrl(id) {
-  const name = LOCATION_ICONS.has(id) ? id : DEFAULT_ICON;
-  const extension = SVG_ICONS.has(name) ? "svg" : "webp";
-  return `./assets/icons/${name}.${extension}`;
+  return `./assets/icons/${locationIconId(id)}.webp`;
 }

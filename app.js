@@ -2,7 +2,7 @@ import { GROUPS, dayKey, nextDay, minuteOfDay, powerPeriod, clock } from "./sche
 import { setupAddress } from "./address.js";
 import { installed, onIOS, syncPush } from "./web-push.js";
 import { loadSchedule } from "./api-config.js";
-import { DEFAULT_ICON, LOCATION_ICONS, locationIconUrl } from "./location-icons.js";
+import { DEFAULT_ICON, LOCATION_ICONS, locationIconId, locationIconUrl } from "./location-icons.js";
 import "./notification-history.js";
 
 const $ = id => document.getElementById(id);
@@ -23,14 +23,19 @@ const WHATS_NEW_ITEMS = [
     description: "У меню «Сповіщення» прив’яжіть адресу до картки й увімкніть новий перемикач, щоб отримувати сповіщення про ремонти або тимчасове переведення будинку на іншу чергу.",
   },
   {
-    title: "3 нові аптечні іконки",
-    description: "У каталозі іконок локацій доступні «Аптека», «Аптека 2» та «Аптека 3».",
+    title: "Графік для вибраної локації",
+    description: "Торкніться картки, щоб переглянути графік за днями тижня, поділитися ним або налаштувати сповіщення.",
   },
 ];
 const dateFormat = new Intl.DateTimeFormat("uk-UA", { timeZone: "UTC", day: "numeric", month: "long" });
 const updateFormat = new Intl.DateTimeFormat("uk-UA", {
   timeZone: "Europe/Kyiv", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit",
 });
+const detailTimeFormat = new Intl.DateTimeFormat("uk-UA", {
+  timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit",
+});
+const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
+const DAY_MS = 86400000;
 
 function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem("svitlo." + key)) ?? fallback; }
@@ -100,6 +105,8 @@ const historyChanges = typeof BroadcastChannel === "function" ? new BroadcastCha
 let savedNotifications = new Map();
 let historyLocationId;
 let menuLocationId;
+let detailLocationId;
+let detailDay;
 let historyUnavailable = false;
 let historyRefresh = 0;
 
@@ -349,6 +356,151 @@ function scheduleLine(key, group, compact = false) {
   return line;
 }
 
+function detailDate(key) {
+  const day = (new Date(key).getUTCDay() + 6) % 7;
+  return `${WEEKDAYS[day].toUpperCase()}, ${key.split("-").reverse().join(".")}`;
+}
+
+function dayPeriods(outages) {
+  const periods = [];
+  let cursor = 0;
+  for (const [start, end] of outages) {
+    if (start > cursor) periods.push({ start: cursor, end: start, off: false });
+    periods.push({ start, end, off: true });
+    cursor = end;
+  }
+  if (cursor < 1440) periods.push({ start: cursor, end: 1440, off: false });
+  return periods;
+}
+
+function detailDuration(minutes) {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return [hours && `${hours} год`, (remainder || !hours) && `${remainder} хв`].filter(Boolean).join(" ");
+}
+
+function detailSummary(outages) {
+  const offMinutes = outages.reduce((total, [start, end]) => total + end - start, 0);
+  return `Зі світлом: ${detailDuration(1440 - offMinutes)} · Відключень: ${offMinutes} хв`;
+}
+
+function markCurrentDetailPeriod(now) {
+  if (!$("location-detail").open) return;
+  const minute = detailDay === currentDay ? minuteOfDay(now) : -1;
+  const rows = $("detail-periods").querySelectorAll("li");
+  for (const row of rows) {
+    const marker = row.querySelector(".detail-now");
+    const active = minute >= Number(row.dataset.start) && minute < Number(row.dataset.end);
+    if (marker.hidden === active) marker.hidden = !active;
+  }
+}
+
+function renderLocationDetail() {
+  const location = locations.find(item => item.id === detailLocationId);
+  if (!location) return;
+  for (const button of $("detail-week").children) {
+    button.setAttribute("aria-pressed", String(button.dataset.day === detailDay));
+    if (button.dataset.day === currentDay) button.setAttribute("aria-current", "date");
+    else button.removeAttribute("aria-current");
+  }
+  $("detail-date").textContent = detailDate(detailDay);
+  $("detail-updated").textContent = snapshot.fetchedAt
+    ? `Графік оновлено о ${detailTimeFormat.format(snapshot.fetchedAt)}` : "Графік оновлюється автоматично";
+  $("detail-refresh").disabled = refreshing;
+  const schedule = $("detail-periods");
+  const groups = snapshot.days[detailDay];
+  const outages = groups?.[location.group];
+  schedule.replaceChildren();
+  if (!outages) {
+    const message = groups ? "Графік для групи ще не опубліковано" : "Графік ще не сформовано";
+    const empty = node("div", "detail-empty muted");
+    empty.append(node("p", "", message));
+    if (!groups) empty.append(node("p", "", "Потрібно трохи зачекати"));
+    schedule.append(empty);
+    return;
+  }
+  if (!outages.length) {
+    schedule.append(node("p", "detail-status on-text", "За графіком вимкнень не очікується"));
+  }
+  schedule.append(node("p", "detail-summary muted", detailSummary(outages)));
+  const list = node("ul", "detail-intervals");
+  for (const { start, end, off } of dayPeriods(outages)) {
+    const row = node("li", off ? "detail-off" : "detail-on");
+    row.dataset.start = start;
+    row.dataset.end = end;
+    const icon = node("span", "detail-period-icon", "ϟ");
+    icon.setAttribute("aria-hidden", "true");
+    const range = node("span", "", `${clock(start)} – ${clock(end)}`);
+    const now = node("span", "detail-now", "ЗАРАЗ");
+    now.hidden = true;
+    range.append(now);
+    row.append(icon, range, node("span", "detail-duration", detailDuration(end - start)),
+      node("span", "visually-hidden", off ? "Відключення світла" : "Світло є"));
+    list.append(row);
+  }
+  schedule.append(list);
+  markCurrentDetailPeriod(Date.now());
+}
+
+function openLocationDetail(location) {
+  detailLocationId = location.id;
+  detailDay = currentDay;
+  const groupLabel = `Група ${location.group}`;
+  $("detail-title").textContent = groupLabel;
+  const identity = node("div", "identity");
+  identity.append(node("h3", "", location.label),
+    node("p", "muted", location.address?.addressLabel || region.name),
+    node("span", "detail-group muted", groupLabel));
+  $("detail-location").replaceChildren(iconImage(location.icon), identity);
+  const monday = Date.parse(currentDay) - (new Date(currentDay).getUTCDay() + 6) % 7 * DAY_MS;
+  $("detail-week").replaceChildren(...WEEKDAYS.map((day, index) => {
+    const key = new Date(monday + index * DAY_MS).toISOString().slice(0, 10);
+    const button = node("button", "", day);
+    button.type = "button";
+    button.dataset.day = key;
+    button.setAttribute("aria-label", detailDate(key));
+    button.onclick = () => {
+      detailDay = key;
+      $("detail-feedback").textContent = "";
+      renderLocationDetail();
+    };
+    return button;
+  }));
+  $("detail-feedback").textContent = "";
+  $("location-detail").showModal();
+  $("location-detail").scrollTop = 0;
+  renderLocationDetail();
+}
+
+async function shareLocationSchedule() {
+  const location = locations.find(item => item.id === detailLocationId);
+  if (!location) return;
+  const feedback = $("detail-feedback");
+  const outages = snapshot.days[detailDay]?.[location.group];
+  if (!outages) {
+    feedback.textContent = "Немає графіка на обраний день";
+    return;
+  }
+  const title = `Графік світла · ${location.label} (Група ${location.group})`;
+  const lines = dayPeriods(outages).map(({ start, end, off }) =>
+    `${clock(start)} – ${clock(end)} · ${off ? "Відключення світла" : "Світло є"}`);
+  const text = [title, detailDate(detailDay), detailSummary(outages), ...lines].join("\n");
+  if (navigator.share) {
+    try {
+      await navigator.share({ title, text });
+      return;
+    } catch (error) {
+      if (error.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    feedback.textContent = "Скопійовано";
+  } catch {
+    feedback.textContent = "Не вдалося скопіювати графік";
+  }
+}
+
 function renderLocations() {
   const list = $("locations");
   list.replaceChildren();
@@ -363,25 +515,40 @@ function renderLocations() {
   for (const location of locations) {
     const card = node("article", "panel location");
     card.dataset.location = location.id;
+    card.onclick = () => openLocationDetail(location);
     const header = node("div", "section-head");
     const title = node("div", "location-title");
     const identity = node("div", "identity");
-    identity.append(node("h3", "", location.label));
+    const heading = node("h3", "");
+    const details = node("button", "location-details-button", location.label);
+    details.type = "button";
+    details.setAttribute("aria-haspopup", "dialog");
+    heading.append(details);
+    identity.append(heading);
     title.append(iconImage(location.icon), identity);
     const actions = node("div", "card-actions");
     const edit = node("button", "square", "⋮");
     edit.type = "button";
     edit.setAttribute("aria-label", "Меню локації " + location.label);
     edit.setAttribute("aria-haspopup", "dialog");
-    edit.onclick = () => openLocationMenu(location);
+    edit.onclick = event => {
+      event.stopPropagation();
+      openLocationMenu(location);
+    };
     const notify = node("button", "square notify", "🔔");
     notify.type = "button";
     setBellBadge(notify, location);
-    notify.onclick = () => openPush(location.id);
+    notify.onclick = event => {
+      event.stopPropagation();
+      openPush(location.id);
+    };
     const drag = node("button", "square drag", "⠿");
     drag.type = "button";
     drag.setAttribute("aria-label", `Змінити порядок локації ${location.label}`);
-    drag.onclick = () => openEditor(location);
+    drag.onclick = event => {
+      event.stopPropagation();
+      openEditor(location);
+    };
     attachDrag(drag, card, location.id);
     actions.append(notify, edit, drag);
     header.append(title, actions);
@@ -402,7 +569,10 @@ function renderLocations() {
     }
     const statistics = node("button", "location-statistics", "Статистика світла");
     statistics.type = "button";
-    statistics.onclick = () => openStats(location.id);
+    statistics.onclick = event => {
+      event.stopPropagation();
+      openStats(location.id);
+    };
     card.append(statistics);
     list.append(card);
   }
@@ -443,8 +613,8 @@ function updateOrderButtons() {
 function openEditor(location) {
   editing = location?.id ?? null;
   editorAddress = location?.address ?? null;
-  selectedIcon = LOCATION_ICONS.has(location?.icon) ? location.icon : DEFAULT_ICON;
-  $("icons-open").textContent = `Іконка · ${LOCATION_ICONS.get(selectedIcon)}`;
+  selectedIcon = location?.icon ?? DEFAULT_ICON;
+  $("icons-open").textContent = `Іконка · ${LOCATION_ICONS.get(locationIconId(selectedIcon))}`;
   draftOrder = locations.map(item => item.id);
   $("editor-title").textContent = location ? "Редагувати локацію" : "Нова локація";
   form.elements.label.value = location?.label ?? "";
@@ -661,6 +831,7 @@ async function refresh() {
   refreshing = true;
   lastRequest = Date.now();
   $("refresh").disabled = true;
+  $("detail-refresh").disabled = true;
   $("status").textContent = "Оновлюємо графік…";
   try {
     if (!navigator.onLine) throw new Error("Офлайн");
@@ -673,14 +844,18 @@ async function refresh() {
     snapshot = { days, fetchedAt };
     $("status").textContent = (mirror ? "Резервний графік GitHub · " : "Перевірено ") + updateFormat.format(fetchedAt);
     write("schedule", snapshot);
+    return true;
   } catch {
     $("status").textContent = snapshot.fetchedAt
       ? "Збережений графік · " + updateFormat.format(snapshot.fetchedAt)
       : "Графік тимчасово недоступний";
+    return false;
   } finally {
     refreshing = false;
     $("refresh").disabled = false;
+    $("detail-refresh").disabled = false;
     renderLocations();
+    if ($("location-detail").open) renderLocationDetail();
     if ($("overview").open) renderOverview();
     if ($("stats-dialog").open) renderStats();
   }
@@ -715,6 +890,30 @@ $("home-address").onclick = () => {
   $("address-open").click();
 };
 document.querySelectorAll(".close").forEach(button => { button.onclick = () => button.closest("dialog").close(); });
+$("location-detail").addEventListener("close", () => {
+  const card = [...$("locations").children].find(item => item.dataset.location === detailLocationId);
+  (card?.querySelector(".location-details-button") ?? $("add")).focus({ preventScroll: true });
+});
+$("detail-share").onclick = shareLocationSchedule;
+$("detail-notify").onclick = () => openPush(detailLocationId);
+$("detail-delete").onclick = () => {
+  const location = locations.find(item => item.id === detailLocationId);
+  if (!location) return;
+  $("detail-remove-name").textContent = location.label;
+  $("detail-remove").returnValue = "";
+  $("detail-remove").showModal();
+};
+$("detail-remove").addEventListener("close", event => {
+  if (event.currentTarget.returnValue !== "remove") return;
+  locations = locations.filter(location => location.id !== detailLocationId);
+  $("location-detail").close();
+  commitLocations();
+});
+$("detail-refresh").onclick = async () => {
+  const feedback = $("detail-feedback");
+  feedback.textContent = "Оновлюємо графік…";
+  feedback.textContent = await refresh() ? "Графік оновлено" : $("status").textContent;
+};
 $("all-groups").onclick = () => { renderOverview(); $("overview").showModal(); };
 $("overview-region").onchange = renderOverview;
 $("overview-today").onclick = () => { overviewTomorrow = false; renderOverview(); };
@@ -757,7 +956,7 @@ $("icons-open").onclick = () => {
   grid.replaceChildren(...Array.from(LOCATION_ICONS, ([id, label]) => {
     const button = node("button", "icon-choice");
     button.type = "button";
-    button.setAttribute("aria-pressed", String(id === selectedIcon));
+    button.setAttribute("aria-pressed", String(id === locationIconId(selectedIcon)));
     button.append(iconImage(id), node("span", "", label));
     button.onclick = () => {
       selectedIcon = id;
@@ -818,6 +1017,7 @@ setInterval(() => {
   } else {
     updateTimers(now);
   }
+  markCurrentDetailPeriod(now);
 }, 1000);
 
 if ("serviceWorker" in navigator) {

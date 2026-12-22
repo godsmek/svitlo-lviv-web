@@ -55,9 +55,46 @@
     </aside>
     <footer class="footer muted">
       <p>Неофіційний інформаційний сервіс • Дані графіків отримано з відкритих публічних джерел</p>
-      <p>© <span lang="en">Volodymyr Beshley</span><br>2026</p>
+      <p>© Світло Львів · 2026</p>
     </footer>
   </main>
+  <dialog id="location-detail" aria-labelledby="detail-title">
+    <header class="panel detail-header">
+      <div class="section-head detail-toolbar">
+        <button type="button" class="square close" aria-label="Назад" autofocus>‹</button>
+        <h2 id="detail-title"></h2>
+        <button type="button" class="square close" aria-label="Закрити">×</button>
+      </div>
+      <div id="detail-location"></div>
+    </header>
+    <section class="panel detail-schedule" aria-labelledby="detail-date">
+      <div id="detail-week" role="group" aria-label="День тижня"></div>
+      <h3 id="detail-date"></h3>
+      <div id="detail-periods" aria-live="polite"></div>
+      <footer class="detail-legend muted">
+        <p id="detail-updated"></p>
+        <p><span aria-hidden="true">ⓘ</span> Можливі аварійні відключення</p>
+        <p><span class="off-text" aria-hidden="true">ϟ</span> Відключення світла</p>
+      </footer>
+    </section>
+    <div class="detail-actions">
+      <button id="detail-share" type="button"><span aria-hidden="true">➦</span> Поділитися графіком</button>
+      <button id="detail-notify" type="button"><span aria-hidden="true">🔔</span> Сповіщення для локації</button>
+      <button id="detail-delete" class="danger" type="button"><span aria-hidden="true">▣</span> Видалити локацію</button>
+      <button id="detail-refresh" class="detail-primary" type="button">Оновити графік</button>
+      <p id="detail-feedback" class="muted" role="status"></p>
+    </div>
+  </dialog>
+  <dialog id="detail-remove" aria-labelledby="detail-remove-title">
+    <form method="dialog">
+      <h2 id="detail-remove-title">Видалити локацію?</h2>
+      <p id="detail-remove-name"></p>
+      <div class="section-head">
+        <button value="cancel" autofocus>Скасувати</button>
+        <button value="remove" class="danger">Видалити</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="editor" aria-labelledby="editor-title">
     <form id="location-form">
       <div class="section-head">
@@ -188,7 +225,7 @@
       <h2 id="whats-new-title">⚡ Світло Львів</h2>
       <button type="button" class="square close" aria-label="Закрити">×</button>
     </div>
-    <p class="whats-new-developer muted">Розробник: Volodymyr Beshley · 2026</p>
+    <p class="whats-new-developer muted">Світло Львів · 2026</p>
     <h3 class="whats-new-heading">Що нового:</h3>
     <ul id="whats-new-items"></ul>
     <form method="dialog">
