@@ -1,5 +1,5 @@
 importScripts("./notification-history.js");
-const CACHE = "svitlo-pwa-static-v22";
+const CACHE = "svitlo-pwa-static-v23";
 const DATA_CACHE = "svitlo-pwa-data-v2";
 const FILES = [
   "./index.html", "./styles.css", "./app.js", "./schedule.js", "./address.js", "./web-push.js",

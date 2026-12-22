@@ -106,6 +106,8 @@ let savedNotifications = new Map();
 let historyLocationId;
 let menuLocationId;
 let detailLocationId;
+let detailGroup;
+let addingDetailGroup = false;
 let detailDay;
 let historyUnavailable = false;
 let historyRefresh = 0;
@@ -325,8 +327,8 @@ function attachDrag(handle, card, id) {
   handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = clear;
 }
 
-function makeTimeline(intervals, isToday) {
-  const bar = node("div", "timeline");
+function makeTimeline(intervals, isToday, compact) {
+  const bar = node(compact ? "span" : "div", "timeline");
   bar.setAttribute("aria-hidden", "true");
   for (const [start, end] of intervals) {
     const band = node("span", "outage-band");
@@ -340,19 +342,20 @@ function makeTimeline(intervals, isToday) {
 
 function scheduleLine(key, group, compact = false) {
   const intervals = snapshot.days[key]?.[group];
-  const line = node("div", "schedule-line");
+  const tag = compact ? "span" : "p";
+  const line = node(compact ? "span" : "div", "schedule-line");
   if (!intervals) {
-    line.append(node("p", "muted summary", "Графік ще недоступний"));
+    line.append(node(tag, "muted summary", "Графік ще недоступний"));
     return line;
   }
-  line.append(makeTimeline(intervals, key === currentDay));
+  line.append(makeTimeline(intervals, key === currentDay, compact));
   if (!compact) {
     const scale = node("div", "scale muted");
     for (const hour of ["00", "06", "12", "18", "24"]) scale.append(node("span", "", hour));
     line.append(scale);
   }
   const text = intervals.map(([from, to]) => `${clock(from)}–${clock(to)}`).join(" · ");
-  line.append(node("p", "summary " + (text ? "off-text" : "on-text"), text ? "Без світла  " + text : "Відключень за графіком немає"));
+  line.append(node(tag, "summary " + (text ? "off-text" : "on-text"), text ? "Без світла  " + text : "Відключень за графіком немає"));
   return line;
 }
 
@@ -396,8 +399,6 @@ function markCurrentDetailPeriod(now) {
 }
 
 function renderLocationDetail() {
-  const location = locations.find(item => item.id === detailLocationId);
-  if (!location) return;
   for (const button of $("detail-week").children) {
     button.setAttribute("aria-pressed", String(button.dataset.day === detailDay));
     if (button.dataset.day === currentDay) button.setAttribute("aria-current", "date");
@@ -409,7 +410,7 @@ function renderLocationDetail() {
   $("detail-refresh").disabled = refreshing;
   const schedule = $("detail-periods");
   const groups = snapshot.days[detailDay];
-  const outages = groups?.[location.group];
+  const outages = groups?.[detailGroup];
   schedule.replaceChildren();
   if (!outages) {
     const message = groups ? "Графік для групи ще не опубліковано" : "Графік ще не сформовано";
@@ -442,9 +443,12 @@ function renderLocationDetail() {
   markCurrentDetailPeriod(Date.now());
 }
 
-function openLocationDetail(location) {
+function openLocationDetail(location, day = currentDay) {
   detailLocationId = location.id;
-  detailDay = currentDay;
+  detailGroup = location.group;
+  detailDay = day;
+  $("detail-notify").hidden = $("detail-delete").hidden = !location.id;
+  $("detail-add").hidden = Boolean(location.id);
   const groupLabel = `Група ${location.group}`;
   $("detail-title").textContent = groupLabel;
   const identity = node("div", "identity");
@@ -452,7 +456,7 @@ function openLocationDetail(location) {
     node("p", "muted", location.address?.addressLabel || region.name),
     node("span", "detail-group muted", groupLabel));
   $("detail-location").replaceChildren(iconImage(location.icon), identity);
-  const monday = Date.parse(currentDay) - (new Date(currentDay).getUTCDay() + 6) % 7 * DAY_MS;
+  const monday = Date.parse(day) - (new Date(day).getUTCDay() + 6) % 7 * DAY_MS;
   $("detail-week").replaceChildren(...WEEKDAYS.map((day, index) => {
     const key = new Date(monday + index * DAY_MS).toISOString().slice(0, 10);
     const button = node("button", "", day);
@@ -467,21 +471,21 @@ function openLocationDetail(location) {
     return button;
   }));
   $("detail-feedback").textContent = "";
-  $("location-detail").showModal();
+  if (!$("location-detail").open) $("location-detail").showModal();
   $("location-detail").scrollTop = 0;
   renderLocationDetail();
 }
 
 async function shareLocationSchedule() {
   const location = locations.find(item => item.id === detailLocationId);
-  if (!location) return;
   const feedback = $("detail-feedback");
-  const outages = snapshot.days[detailDay]?.[location.group];
+  const outages = snapshot.days[detailDay]?.[detailGroup];
   if (!outages) {
     feedback.textContent = "Немає графіка на обраний день";
     return;
   }
-  const title = `Графік світла · ${location.label} (Група ${location.group})`;
+  const groupLabel = `Група ${detailGroup}`;
+  const title = `Графік світла · ${location ? `${location.label} (${groupLabel})` : groupLabel}`;
   const lines = dayPeriods(outages).map(({ start, end, off }) =>
     `${clock(start)} – ${clock(end)} · ${off ? "Відключення світла" : "Світло є"}`);
   const text = [title, detailDate(detailDay), detailSummary(outages), ...lines].join("\n");
@@ -610,17 +614,18 @@ function updateOrderButtons() {
   $("move-down").disabled = index === -1 || index === draftOrder.length - 1;
 }
 
-function openEditor(location) {
+function openEditor(location, group) {
+  addingDetailGroup = Boolean(group);
   editing = location?.id ?? null;
   editorAddress = location?.address ?? null;
   selectedIcon = location?.icon ?? DEFAULT_ICON;
   $("icons-open").textContent = `Іконка · ${LOCATION_ICONS.get(locationIconId(selectedIcon))}`;
   draftOrder = locations.map(item => item.id);
   $("editor-title").textContent = location ? "Редагувати локацію" : "Нова локація";
-  form.elements.label.value = location?.label ?? "";
+  form.elements.label.value = group ? `Група ${group}` : location?.label ?? "";
   form.elements.label.setCustomValidity("");
   form.elements.region.value = location?.region ?? region.id;
-  form.elements.group.value = location?.group ?? GROUPS[0];
+  form.elements.group.value = group ?? location?.group ?? GROUPS[0];
   $("delete").hidden = $("order").hidden = !location;
   updateOrderButtons();
   $("editor").showModal();
@@ -630,6 +635,7 @@ function commitLocations() {
   write("locations", locations);
   $("editor").close();
   renderLocations();
+  if ($("overview").open) renderOverview();
   syncHistoryLocations();
   reconcilePush();
 }
@@ -815,12 +821,18 @@ function renderOverview() {
   $("overview-tomorrow").setAttribute("aria-pressed", String(overviewTomorrow));
   const list = $("overview-list");
   list.replaceChildren(node("p", "overview-date", `Графік на ${dateFormat.format(new Date(key))}`));
-  const saved = new Set(locations.filter(item => item.region === $("overview-region").value).map(item => item.group));
+  const saved = locations.filter(item => item.region === $("overview-region").value);
   $("groups-all").setAttribute("aria-pressed", String(!onlySaved));
   $("groups-saved").setAttribute("aria-pressed", String(onlySaved));
-  if (onlySaved && !saved.size) list.append(node("p", "muted", "Збережених груп ще немає."));
-  for (const group of GROUPS.filter(group => !onlySaved || saved.has(group))) {
-    const row = node("div", saved.has(group) ? "group-row saved" : "group-row");
+  if (onlySaved && !saved.length) list.append(node("p", "muted", "Збережених груп ще немає."));
+  for (const group of GROUPS) {
+    const location = saved.find(item => item.group === group);
+    if (onlySaved && !location) continue;
+    const row = node("button", location ? "group-row saved" : "group-row");
+    row.type = "button";
+    row.dataset.group = group;
+    row.setAttribute("aria-haspopup", "dialog");
+    row.onclick = () => openLocationDetail(location ?? { group, label: `Група ${group}` }, key);
     row.append(node("strong", "", `Група ${group}`), scheduleLine(key, group, true));
     list.append(row);
   }
@@ -877,6 +889,10 @@ form.onsubmit = event => {
   byId.set(entry.id, entry);
   locations = editing ? draftOrder.map(id => byId.get(id)) : [...locations, entry];
   commitLocations();
+  if (addingDetailGroup) {
+    openLocationDetail(entry, detailDay);
+    $("detail-notify").focus({ preventScroll: true });
+  }
 };
 $("move-up").onclick = () => moveLocation(-1);
 $("move-down").onclick = () => moveLocation(1);
@@ -890,11 +906,25 @@ $("home-address").onclick = () => {
   $("address-open").click();
 };
 document.querySelectorAll(".close").forEach(button => { button.onclick = () => button.closest("dialog").close(); });
+$("detail-close").onclick = () => {
+  $("overview").close();
+  $("location-detail").close();
+};
 $("location-detail").addEventListener("close", () => {
+  if ($("overview").open) {
+    const row = [...$("overview-list").querySelectorAll(".group-row")].find(item => item.dataset.group === detailGroup);
+    (row ?? $("groups-saved")).focus({ preventScroll: true });
+    return;
+  }
+  if (detailLocationId == null) {
+    $("all-groups").focus({ preventScroll: true });
+    return;
+  }
   const card = [...$("locations").children].find(item => item.dataset.location === detailLocationId);
   (card?.querySelector(".location-details-button") ?? $("add")).focus({ preventScroll: true });
 });
 $("detail-share").onclick = shareLocationSchedule;
+$("detail-add").onclick = () => openEditor(null, detailGroup);
 $("detail-notify").onclick = () => openPush(detailLocationId);
 $("detail-delete").onclick = () => {
   const location = locations.find(item => item.id === detailLocationId);
