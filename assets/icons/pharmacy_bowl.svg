@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 100 100" fill="none">
+  <defs>
+    <radialGradient id="gradient1" gradientUnits="userSpaceOnUse" cx="31" cy="21" r="83">
+      <stop offset="0" stop-color="#77D2BD"/>
+      <stop offset="0.4" stop-color="#369D8D"/>
+      <stop offset="0.73" stop-color="#247465"/>
+      <stop offset="1" stop-color="#164C43"/>
+    </radialGradient>
+    <linearGradient id="gradient2" gradientUnits="userSpaceOnUse" x1="44" y1="26" x2="67" y2="77">
+      <stop offset="0" stop-color="#236F62"/>
+      <stop offset="0.55" stop-color="#105346"/>
+      <stop offset="1" stop-color="#0F4439"/>
+    </linearGradient>
+    <linearGradient id="gradient3" gradientUnits="userSpaceOnUse" x1="38" y1="42" x2="63" y2="87">
+      <stop offset="0" stop-color="#FFFFF7"/>
+      <stop offset="0.42" stop-color="#EDF5EC"/>
+      <stop offset="1" stop-color="#B5D5C7"/>
+    </linearGradient>
+    <linearGradient id="gradient4" gradientUnits="userSpaceOnUse" x1="69" y1="47" x2="44" y2="85">
+      <stop offset="0" stop-color="#2A7967"/>
+      <stop offset="0.53" stop-color="#1A5E51"/>
+      <stop offset="1" stop-color="#114B3E"/>
+    </linearGradient>
+  </defs>
+  <path d="M50,0 A50,50 0,1 1,50 100 A50,50 0,1 1,50 0 Z" fill="url(#gradient1)"/>
+  <g transform="translate(3.5 5)">
+    <path d="M45,34 C49,21 61,18 68,26 C79,38 72,53 60,60 C50,66 36,67 38,73 C39,76 50,76 55,77" stroke="#052421" stroke-opacity="0.12549" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M20,43 Q49,41 80,43 C73,50 64,55 55,57 Q53,58 53,61 L52.5,81 Q55,82.5 61,84 L63,86 H37 L39,84 Q45,82.5 47.5,81 L47,61 Q47,58 45,57 C36,55 27,50 20,43 Z" stroke="#052421" stroke-opacity="0.086275" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M20,43 Q49,41 80,43 C73,50 64,55 55,57 Q53,58 53,61 L52.5,81 Q55,82.5 61,84 L63,86 H37 L39,84 Q45,82.5 47.5,81 L47,61 Q47,58 45,57 C36,55 27,50 20,43 Z" fill="#062620" fill-opacity="0.407843"/>
+  </g>
+  <path d="M45,34 C49,21 61,18 68,26 C79,38 72,53 60,60 C50,66 36,67 38,73 C39,76 50,76 55,77" stroke-width="5.8" stroke-linecap="round" stroke="url(#gradient2)"/>
+  <path d="M54,24 C48,22 41,30 41,37 C47,37 52,33 53,28 Z M43,36 C36,43 32,39 29,36 C34,38 37,39 41,36 Z" fill="#205E54"/>
+  <path d="M47,30 Q53,21 62,24" stroke="#7DD4BA" stroke-opacity="0.384314" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(2 3)">
+    <path d="M20,43 Q49,41 80,43 C73,50 64,55 55,57 Q53,58 53,61 L52.5,81 Q55,82.5 61,84 L63,86 H37 L39,84 Q45,82.5 47.5,81 L47,61 Q47,58 45,57 C36,55 27,50 20,43 Z" fill="#8EAFA5"/>
+  </g>
+  <path d="M20,43 Q49,41 80,43 C73,50 64,55 55,57 Q53,58 53,61 L52.5,81 Q55,82.5 61,84 L63,86 H37 L39,84 Q45,82.5 47.5,81 L47,61 Q47,58 45,57 C36,55 27,50 20,43 Z" fill="url(#gradient3)"/>
+  <path d="M23,44 Q49,42 76,44" stroke="#FFFFFF" stroke-opacity="0.956863" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(0.8 1.4)">
+    <path d="M71,47 C67,57 59,62 47,66 C40,69 36,72 41,74 M54,77 C62,78 61,81 53,83 L46,85" stroke="#425746" stroke-opacity="0.282353" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <path d="M71,47 C67,57 59,62 47,66 C40,69 36,72 41,74 M54,77 C62,78 61,81 53,83 L46,85" stroke-width="5.3" stroke-linecap="round" stroke="url(#gradient4)"/>
+  <path d="M68,52 C63,59 56,62 49,64" stroke="#61BB9F" stroke-opacity="0.392157" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
